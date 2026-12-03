@@ -3,7 +3,7 @@
  * Refactored into Modular Architecture (Phase 3)
  */
 
-import { existsSync, unlinkSync, rmSync } from 'fs';
+import { existsSync, unlinkSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { pathToFileURL } from 'url';
 import { extname, relative, resolve, basename, dirname } from 'path';
 
@@ -119,6 +119,26 @@ async function fullBuild() {
 // ─────────────────────────────────────────────
 // Watch Mode (Single routing watcher - Fixes H2)
 // ─────────────────────────────────────────────
+function shouldOpenBrowser({
+  argv = process.argv,
+  env = process.env,
+  ppid = process.ppid,
+  markerPath = resolve(ROOT, 'node_modules/.cache/.dev-watch-ppid')
+} = {}) {
+  if (argv.includes('--no-open')) return false;
+  if (!env.WATCH_REPORT_DEPENDENCIES) return true;
+
+  const currentPpid = String(ppid);
+  try {
+    if (existsSync(markerPath) && readFileSync(markerPath, 'utf8').trim() === currentPpid) {
+      return false;
+    }
+    mkdirSync(dirname(markerPath), { recursive: true });
+    writeFileSync(markerPath, currentPpid, 'utf8');
+  } catch { /* ignore */ }
+  return true;
+}
+
 async function startWatch() {
   await fullBuild();
 
@@ -158,7 +178,7 @@ async function startWatch() {
 
   const bsOptions = {
     port: chosenPort,
-    open: true,
+    open: shouldOpenBrowser(),
     notify: false,
     ui: false,
     online: false
@@ -513,4 +533,4 @@ if (isMainModule) {
 
 }
 
-export { fullBuild, startWatch };
+export { fullBuild, startWatch, shouldOpenBrowser };
