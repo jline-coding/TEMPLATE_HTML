@@ -124,19 +124,19 @@ jobs:
           DEPLOY_BRANCH: ${{ env.DEPLOY_BRANCH }}
           DEPLOY_ENV: ${{ env.DEPLOY_ENV }}
           DEPLOY_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-          SSH_HOST: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).host }}
-          SSH_USER: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).user }}
-          SSH_PASS: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).pass }}
-          ROOT_PATH: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).root_path }}
-          FTP_DIR: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ftp_dir }}
-          FTP_GIT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ftp_git }}
+          SSH_HOST: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').host }}
+          SSH_USER: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').user }}
+          SSH_PASS: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').pass }}
+          ROOT_PATH: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').root_path }}
+          FTP_DIR: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').ftp_dir }}
+          FTP_GIT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').ftp_git }}
 
       # ── SSH: deploy with rsync ──
       - name: 🔑 Load the SSH deploy key
         if: env.DEPLOY_METHOD == 'ssh'
         uses: webfactory/ssh-agent@v0.10.0
         with:
-          ssh-private-key: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).private_key }}
+          ssh-private-key: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').private_key }}
 
       - name: 🚀 Deploy (SSH)
         if: env.DEPLOY_METHOD == 'ssh'
@@ -146,20 +146,20 @@ jobs:
           DEPLOY_BRANCH: ${{ env.DEPLOY_BRANCH }}
           DEPLOY_ENV: ${{ env.DEPLOY_ENV }}
           DEPLOY_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-          SSH_HOST: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).host }}
-          SSH_USER: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).user }}
-          SSH_PORT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ssh_port }}
-          ROOT_PATH: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).root_path }}
-          FTP_GIT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ftp_git }}
+          SSH_HOST: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').host }}
+          SSH_USER: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').user }}
+          SSH_PORT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').ssh_port }}
+          ROOT_PATH: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').root_path }}
+          FTP_GIT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').ftp_git }}
           # Optional host key pinning: an SSH_KNOWN_HOSTS secret or "known_hosts" in the server secret
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS || fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).known_hosts }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS || fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').known_hosts }}
 
       - name: 🏥 Health check (basic)
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh') && success() && !inputs.dry_run
         run: |
           # Guess the domain from the server host
-          DOMAIN=$(echo "${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).host }}" | sed -e 's/^ftp\.//')
-          ROOT_PATH="${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).root_path }}"
+          DOMAIN=$(echo "${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').host }}" | sed -e 's/^ftp\.//')
+          ROOT_PATH="${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)] || '{}').root_path }}"
           WEB_PATH=$(echo "$ROOT_PATH" | sed -E 's|^.*?/public_html/?|/|')
           PROJECT_DIR=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].project_dir // .project_dir // ""' deploy-config.json)
 
