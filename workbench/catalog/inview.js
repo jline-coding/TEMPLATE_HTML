@@ -8,6 +8,19 @@
 (function () {
   'use strict';
 
+  // navigator.clipboard exists only on secure origins; fall back to a hidden textarea.
+  function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise((resolve, reject) => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy') ? resolve() : reject(new Error('copy failed')); } catch (e) { reject(e); } finally { ta.remove(); }
+    });
+  }
   const navLinks = document.querySelectorAll('.wb-topbar__link');
   const sections = document.querySelectorAll('.wb-section');
   const langButtons = document.querySelectorAll('[data-lang-btn]');
@@ -113,7 +126,7 @@
     codeEl.setAttribute('title', 'Nhấn để sao chép mã / クリックしてコードをコピー');
     codeEl.addEventListener('click', () => {
       const text = codeEl.textContent.replace(/^\$\s*/, '').trim();
-      navigator.clipboard.writeText(text).then(() => {
+      copyToClipboard(text).then(() => {
         const orig = codeEl.innerHTML;
         const isJa = document.documentElement.getAttribute('data-lang') === 'ja';
         codeEl.innerHTML = `<span style="color:#4caf50;">✓ ${isJa ? 'コピー完了' : 'Đã sao chép!'}</span>`;
@@ -164,7 +177,7 @@
     const copiedText = isJa ? '✓ コピー完了' : '✓ Đã sao chép';
     const copyText = isJa ? 'コードをコピー' : 'Sao Chép Mã';
 
-    navigator.clipboard.writeText(text).then(() => {
+    copyToClipboard(text).then(() => {
       const orig = btn.innerHTML;
       btn.innerHTML = `<span style="color:#4caf50;">${copiedText}</span>`;
       setTimeout(() => {

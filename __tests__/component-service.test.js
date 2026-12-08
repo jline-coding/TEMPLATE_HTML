@@ -37,7 +37,7 @@ import { safeRmDirSync, PROJECT_ROOT } from '../scripts/tools/safety.js';
 
 describe('Component Engine (Isolated Fixture Testing & Specification)', () => {
   // Purely isolated sandbox directory: REAL src/ and workbench/ are NEVER touched!
-  const sandboxDir = resolve(PROJECT_ROOT, 'test-sandbox-component');
+  const sandboxDir = resolve(PROJECT_ROOT, `test-sandbox-component-${process.pid}-${Date.now().toString(36)}`);
   const sandboxPaths = {
     root: sandboxDir,
     wbDir: resolve(sandboxDir, 'workbench'),

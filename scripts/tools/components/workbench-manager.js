@@ -55,11 +55,15 @@ function label(file, paths) {
 }
 function findComponent(name, paths) {
     const norm = normalizeName(name);
-    return getRegistry(paths).find(
-        (item) =>
-            item.name === norm ||
-            item.name === norm + "s" ||
-            item.name.replace(/s$/, "") === norm,
+    const registry = getRegistry(paths);
+    // An exact name always wins, so "tab" never resolves to "tabs" when both exist.
+    return (
+        registry.find((item) => item.name === norm) ||
+        registry.find(
+            (item) =>
+                item.name === norm + "s" ||
+                item.name.replace(/s$/, "") === norm,
+        )
     );
 }
 

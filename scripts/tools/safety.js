@@ -89,7 +89,7 @@ export function assertSafeOutputDir(targetDir, rootDir = PROJECT_ROOT) {
   return true;
 }
 
-import { randomBytes } from 'crypto';
+import { randomBytes, timingSafeEqual } from 'crypto';
 
 let devSessionToken = null;
 
@@ -137,10 +137,16 @@ export function resetDevSessionToken() {
  * Verifies that a client-provided token matches the current dev session token,
  * or matches the token currently rendered in the public Workbench showroom HTML.
  */
+function sameToken(a, b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 export function isValidDevToken(token) {
   if (!token || typeof token !== 'string') return false;
   const currentToken = getDevSessionToken();
-  if (token === currentToken) return true;
+  if (sameToken(token, currentToken)) return true;
 
   // Fallback: Also accept token embedded in generated public/__workbench/index.html
   try {
@@ -148,7 +154,7 @@ export function isValidDevToken(token) {
     if (existsSync(wbHtmlPath)) {
       const html = readFileSync(wbHtmlPath, 'utf8');
       const match = html.match(/<meta\s+name=["']workbench-token["']\s+content=["']([^"']+)["']/i);
-      if (match && match[1] && match[1] === token) {
+      if (match && match[1] && sameToken(match[1], token)) {
         return true;
       }
     }
@@ -213,13 +219,13 @@ export function isPathInside(targetPath, allowedRootDir) {
  */
 export function resolveSafePath(allowedRootDir, requestedPath, label = 'Path') {
   if (!allowedRootDir || typeof allowedRootDir !== 'string' || !allowedRootDir.trim()) {
-    throw new Error(`[SECURITY P0] Thư mục gốc cho "${label}" không được để trống`);
+    throw new Error(`[SECURITY P0] Root folder for "${label}" must not be empty`);
   }
   if (!requestedPath || typeof requestedPath !== 'string' || !requestedPath.trim()) {
-    throw new Error(`[SECURITY P0] Đường dẫn "${label}" không được để trống`);
+    throw new Error(`[SECURITY P0] Path "${label}" must not be empty`);
   }
   if (requestedPath.includes('\0')) {
-    throw new Error(`[SECURITY P0] Phát hiện Poison Null Byte trong "${label}"`);
+    throw new Error(`[SECURITY P0] Poison Null Byte detected in "${label}"`);
   }
 
   const normRoot = normalize(resolve(allowedRootDir));
@@ -230,16 +236,16 @@ export function resolveSafePath(allowedRootDir, requestedPath, label = 'Path') {
   const targetComp = isWindows ? normTarget.toLowerCase() : normTarget;
 
   if (targetComp === rootComp) {
-    throw new Error(`[SECURITY P0] Path Traversal bị chặn: "${label}" không được trùng với thư mục gốc: "${normTarget}"`);
+    throw new Error(`[SECURITY P0] Path Traversal blocked: "${label}" must not equal the root folder: "${normTarget}"`);
   }
 
   const rel = relative(normRoot, normTarget);
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
     throw new Error(
-      `[SECURITY P0] Path Traversal bị chặn: "${label}" nằm ngoài phạm vi thư mục cho phép!\n` +
-      `  Thư mục cho phép: ${normRoot}\n` +
-      `  Đường dẫn yêu cầu: ${requestedPath}\n` +
-      `  Đường dẫn resolve: ${normTarget}\n` +
+      `[SECURITY P0] Path Traversal blocked: "${label}" is outside the allowed folder!\n` +
+      `  Allowed folder: ${normRoot}\n` +
+      `  Requested path: ${requestedPath}\n` +
+      `  Resolved path: ${normTarget}\n` +
       `  Relative: ${rel}`
     );
   }

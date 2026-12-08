@@ -6,15 +6,20 @@ describe('Workbench API Security (4-Layer Defense-in-Depth)', () => {
   const middleware = createApiMiddleware();
   const validToken = getDevSessionToken();
 
+  // Defaults mirror a request from the Workbench page on this machine:
+  // loopback socket, and an Origin header on POST/DELETE as browsers send it.
   function createMockHttp(reqOptions = {}) {
+    const method = reqOptions.method || 'GET';
     const headers = Object.assign({
       host: 'localhost:8686'
-    }, reqOptions.headers);
+    }, ['POST', 'DELETE'].includes(method) ? { origin: 'http://localhost:8686' } : {}, reqOptions.headers);
+    for (const key of Object.keys(headers)) if (headers[key] === undefined) delete headers[key];
 
     const req = {
       url: reqOptions.url || '/__api/registry',
-      method: reqOptions.method || 'GET',
+      method,
       headers,
+      socket: { remoteAddress: reqOptions.remoteAddress || '127.0.0.1' },
       on: (event, handler) => {
         if (event === 'data' && (reqOptions.rawBody !== undefined || reqOptions.body !== undefined)) {
           handler(Buffer.from(reqOptions.rawBody ?? JSON.stringify(reqOptions.body)));
@@ -46,6 +51,34 @@ describe('Workbench API Security (4-Layer Defense-in-Depth)', () => {
 
     return { req, res, getStatus: () => statusCode, getHeaders: () => responseHeaders, getBody: () => responseBody ? JSON.parse(responseBody) : null };
   }
+
+  describe('Local-only mutations and token', () => {
+    it('rejects a mutation from another machine even with a valid token and spoofed Host', async () => {
+      const http = createMockHttp({ url: '/__api/import', method: 'POST', remoteAddress: '192.168.1.20', headers: { 'x-workbench-token': validToken }, body: { component: 'btn' } });
+      await middleware(http.req, http.res, () => {});
+      expect(http.getStatus()).toBe(403);
+    });
+
+    it('does not hand the session token to another machine', async () => {
+      const http = createMockHttp({ url: '/__api/token', remoteAddress: '::ffff:10.0.0.5' });
+      await middleware(http.req, http.res, () => {});
+      expect(http.getStatus()).toBe(403);
+      expect(JSON.stringify(http.getBody())).not.toContain(validToken);
+    });
+
+    it('rejects a mutation without an Origin header', async () => {
+      const http = createMockHttp({ url: '/__api/import', method: 'POST', headers: { origin: undefined, 'x-workbench-token': validToken }, body: { component: 'btn' } });
+      await middleware(http.req, http.res, () => {});
+      expect(http.getStatus()).toBe(403);
+    });
+
+    it('serves the token to the Workbench page on this machine', async () => {
+      const http = createMockHttp({ url: '/__api/token', remoteAddress: '::1' });
+      await middleware(http.req, http.res, () => {});
+      expect(http.getStatus()).toBe(200);
+      expect(http.getBody().token).toBe(validToken);
+    });
+  });
 
   describe('Layer 1 & 2: Host & Origin Protection (Anti-CSRF & DNS Rebinding)', () => {
     it('blocks requests with external/malicious Host header', async () => {

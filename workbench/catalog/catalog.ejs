@@ -18,15 +18,17 @@
   </script>
 
   <link rel="stylesheet" href="./catalog.css?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>">
-  <link rel="stylesheet" href="./workbench.css?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>">
-  <link rel="stylesheet" href="../assets/vendor/slick/slick.css">
-  <!-- Site Fonts (Auto-inherited from site layout) -->
-  <%- siteFontLinks %>
-  <script src="../assets/vendor/jquery/jquery-4.0.0.min.js" defer></script>
-  <script src="../assets/vendor/slick/slick.min.js" defer></script>
-  <script src="../assets/js/inview.js" defer></script>
   <script src="./catalog.js?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>" defer></script>
-  <script src="./components.js?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>" defer></script>
+
+  <!-- Head of every component preview frame: this page only loads the Workbench UI. -->
+  <template id="cs-frame-head" data-lang="ja">
+    <!-- Site Fonts (Auto-inherited from site layout) -->
+    <%- siteFontLinks %>
+    <link rel="stylesheet" href="./workbench.css?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>">
+    <%- typeof siteStyleTags !== 'undefined' ? siteStyleTags : '' %>
+    <%- typeof siteScriptTags !== 'undefined' ? siteScriptTags : '' %>
+    <%- typeof componentScriptTags !== 'undefined' ? componentScriptTags : '' %>
+  </template>
 </head>
 <body>
 
@@ -47,28 +49,28 @@
                 </div>
             </div>
             <div class="cs-search">
-                <span class="cs-search__icon">🔍</span>
-                <input type="text" id="cs-filter-input" class="cs-search__input" placeholder="Lọc component..." data-placeholder-vi="Lọc component..." data-placeholder-ja="コンポーネントを検索..." autocomplete="off">
+                <span class="cs-search__icon" aria-hidden="true">🔍</span>
+                <input type="text" id="cs-filter-input" class="cs-search__input" aria-label="Lọc component / コンポーネントを検索" placeholder="Lọc component..." data-placeholder-vi="Lọc component..." data-placeholder-ja="コンポーネントを検索..." autocomplete="off">
             </div>
             <!-- Quick Filter Tabs -->
             <div class="cs-cat-tabs">
-                <button type="button" class="cs-cat-tab is-active" data-cat="all" onclick="filterCategory('all', this)">
+                <button type="button" class="cs-cat-tab is-active" aria-pressed="true" data-cat="all" onclick="filterCategory('all', this)">
                     <span class="lang-vi">Tất cả</span>
                     <span class="lang-ja">すべて</span>
                 </button>
-                <button type="button" class="cs-cat-tab" data-cat="header" onclick="filterCategory('header', this)">
+                <button type="button" class="cs-cat-tab" aria-pressed="false" data-cat="header" onclick="filterCategory('header', this)">
                     <span class="lang-vi">🧭 Header</span>
                     <span class="lang-ja">🧭 ヘッダー</span>
                 </button>
-                <button type="button" class="cs-cat-tab" data-cat="layout" onclick="filterCategory('layout', this)">
+                <button type="button" class="cs-cat-tab" aria-pressed="false" data-cat="layout" onclick="filterCategory('layout', this)">
                     <span class="lang-vi">📐 Layout</span>
                     <span class="lang-ja">📐 レイアウト</span>
                 </button>
-                <button type="button" class="cs-cat-tab" data-cat="component" onclick="filterCategory('component', this)">
+                <button type="button" class="cs-cat-tab" aria-pressed="false" data-cat="component" onclick="filterCategory('component', this)">
                     <span class="lang-vi">🧩 Component</span>
                     <span class="lang-ja">🧩 コンポーネント</span>
                 </button>
-                <button type="button" class="cs-cat-tab" data-cat="footer" onclick="filterCategory('footer', this)">
+                <button type="button" class="cs-cat-tab" aria-pressed="false" data-cat="footer" onclick="filterCategory('footer', this)">
                     <span class="lang-vi">⚓ Footer</span>
                     <span class="lang-ja">⚓ フッター</span>
                 </button>
@@ -202,11 +204,13 @@
                     <span class="lang-vi">🗑 Xóa tất cả component</span>
                     <span class="lang-ja">🗑 全コンポーネントを削除</span>
                 </button>
+                <% if (typeof hasInviewPage === 'undefined' || hasInviewPage) { %>
                 <a href="./inview.html" class="cs-btn-inview" title="Xem Showcase &amp; Hướng dẫn Motion Inview / Inviewモーションの確認・解説">
                     <span class="cs-btn-inview__icon">🎬</span>
                     <span class="lang-vi">Mẫu Chuyển Động Inview</span>
                     <span class="lang-ja">Inview モーション見本</span>
                 </a>
+                <% } %>
                 <div class="cs-stat-pill">
                     <span class="lang-vi">Tổng module: <strong><%= comps.length %></strong></span>
                     <span class="lang-ja">総モジュール: <strong><%= comps.length %></strong></span>
@@ -216,8 +220,8 @@
                     <span class="lang-ja">サイト導入済み: <strong>...</strong></span>
                 </div>
                 <div class="wb-lang-toggle" title="Chuyển đổi ngôn ngữ / 言語切替">
-                    <button type="button" class="wb-lang-btn is-active" data-lang-btn="vi">🇻🇳 VI</button>
-                    <button type="button" class="wb-lang-btn" data-lang-btn="ja">🇯🇵 JA</button>
+                    <button type="button" class="wb-lang-btn is-active" aria-pressed="true" data-lang-btn="vi">🇻🇳 VI</button>
+                    <button type="button" class="wb-lang-btn" aria-pressed="false" data-lang-btn="ja">🇯🇵 JA</button>
                 </div>
             </div>
         </header>
@@ -263,7 +267,7 @@
                 <% if (comp.jsContent) { %>
                 <textarea class="cs-raw-js" style="display:none;"><%= comp.jsContent %></textarea>
                 <% } %>
-                <div class="cs-raw-content">
+                <div class="cs-raw-content" hidden>
                     <%- comp.content %>
                 </div>
             </section>
@@ -274,19 +278,19 @@
 
 <!-- JavaScript Target Selection Modal -->
 <div id="cs-js-modal" class="cs-modal-backdrop" style="display:none;" onclick="if(event.target === this) closeJsModal();">
-    <div class="cs-modal">
+    <div class="cs-modal" role="dialog" aria-modal="true" aria-labelledby="cs-js-modal-title">
         <div class="cs-modal__header">
             <div class="cs-modal__title-group">
-                <span class="cs-modal__icon">⚡</span>
+                <span class="cs-modal__icon" aria-hidden="true">⚡</span>
                 <div>
-                    <h3 class="cs-modal__title">
+                    <h3 class="cs-modal__title" id="cs-js-modal-title">
                         <span class="lang-vi">Tích Hợp JavaScript Cho Component</span>
                         <span class="lang-ja">コンポーネント用 JavaScript の統合</span>
                     </h3>
                     <p class="cs-modal__subtitle" id="cs-js-modal-comp-name">Component</p>
                 </div>
             </div>
-            <button type="button" class="cs-modal__close" onclick="closeJsModal()" title="Đóng / 閉じる">✕</button>
+            <button type="button" class="cs-modal__close" onclick="closeJsModal()" title="Đóng / 閉じる" aria-label="Đóng / 閉じる">✕</button>
         </div>
         <div class="cs-modal__body">
             <p class="cs-modal__desc">
@@ -312,7 +316,7 @@
                             <span class="lang-ja">assets/js/ に新規ファイル作成:</span>
                         </span>
                     </span>
-                    <input type="text" id="cs-custom-js-input" placeholder="custom.js" class="cs-js-custom-input" disabled onclick="event.stopPropagation()">
+                    <input type="text" id="cs-custom-js-input" aria-label="Tên file JS mới / 新しいJSファイル名" placeholder="custom.js" class="cs-js-custom-input" disabled onclick="event.stopPropagation()">
                 </label>
             </div>
 
@@ -348,8 +352,8 @@
 </div>
 
 <!-- Floating Toast -->
-<div id="cs-toast" class="cs-toast">
-    <span id="cs-toast-icon">✅</span>
+<div id="cs-toast" class="cs-toast" role="status" aria-live="polite">
+    <span id="cs-toast-icon" aria-hidden="true">✅</span>
     <span id="cs-toast-msg">Copied snippet to clipboard!</span>
 </div>
 

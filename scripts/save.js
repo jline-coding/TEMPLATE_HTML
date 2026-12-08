@@ -120,7 +120,7 @@ function showClientMenu() {
   console.log(`${c.bold}${c.cyan}╚══════════════════════════════════════════════════════════════════╝${c.reset}\n`);
 
   if (items.length === 0) {
-    console.log(`${c.yellow}⚠️  Chưa có component nào được tìm thấy trong src/components/ hoặc SCSS.${c.reset}`);
+    console.log(`${c.yellow}⚠️  No components found in src/components/ or SCSS.${c.reset}`);
     return;
   }
 
@@ -134,9 +134,9 @@ function showClientMenu() {
     console.log(` ${c.bold}${c.white}${item.name.padEnd(18)}${c.reset} ${ejsStr.padEnd(30)} ${scssStr.padEnd(28)} ${jsStr}`);
   });
 
-  console.log(`\n${c.bold}💡 Hướng dẫn lưu vào workbench template showroom:${c.reset}`);
-  console.log(`   ${c.green}npm run save <name>${c.reset}                    → Lưu/cập nhật component vào workbench`);
-  console.log(`   ${c.yellow}npm run save <name> --as <alias>${c.reset}       → Lưu với tên mới trong workbench\n`);
+  console.log(`\n${c.bold}💡 How to save to the workbench template showroom:${c.reset}`);
+  console.log(`   ${c.green}npm run save <name>${c.reset}                    → Save/update the component in the workbench`);
+  console.log(`   ${c.yellow}npm run save <name> --as <alias>${c.reset}       → Save under a new name in the workbench\n`);
 }
 
 // ─────────────────────────────────────────────
@@ -159,7 +159,7 @@ if (isDirectRun) {
     showClientMenu();
   } else {
     for (const target of targets) {
-      console.log(`\n${c.cyan}📦 Exporting "${target}" từ src/ vào workbench/...${c.reset}`);
+      console.log(`\n${c.cyan}📦 Exporting "${target}" from src/ to workbench/...${c.reset}`);
       const res = saveComponent(target, { as: asAlias, force });
       if (!res.success) {
         console.error(`  ${c.red}✖ ${res.message}${c.reset}`);
@@ -173,7 +173,7 @@ if (isDirectRun) {
         try {
           syncSnippets({ quiet: true });
           await buildWorkbench({ force: true });
-          console.log(`  ${c.dim}→ Đã tự động cập nhật Catalog & Code Snippets${c.reset}\n`);
+          console.log(`  ${c.dim}→ Catalog & Code Snippets updated automatically${c.reset}\n`);
         } catch (e) {
           // ignore
         }

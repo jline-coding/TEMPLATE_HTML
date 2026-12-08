@@ -75,6 +75,15 @@ describe('Dual-Environment Workbench System', () => {
 
     // Isolation guard in Showroom CSS
     expect(css).toContain('display: none !important');
+
+    // Site CSS and component scripts load only inside the preview frames, never on the Workbench page.
+    const frameHead = html.match(/<template id="cs-frame-head"[^>]*>([\s\S]*?)<\/template>/);
+    expect(frameHead).not.toBeNull();
+    expect(frameHead[1]).toContain('./workbench.css');
+    const pageOnly = html.replace(frameHead[0], '');
+    expect(pageOnly).not.toContain('./workbench.css');
+    expect(pageOnly).not.toMatch(/<script[^>]+src="\.\/js\//);
+    expect(pageOnly).toContain('./catalog.js');
   });
 
   it('should build an empty showroom without requiring library components', async () => {

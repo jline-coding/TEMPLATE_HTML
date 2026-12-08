@@ -39,7 +39,7 @@ async function main() {
     }
   }
 
-  console.log(`\n${c.bold}${c.cyan}⚡ [Workbench Exporter] Đang xử lý component từ vùng chọn VS Code...${c.reset}`);
+  console.log(`\n${c.bold}${c.cyan}⚡ [Workbench Exporter] Processing the component from the VS Code selection...${c.reset}`);
 
   try {
     const result = await exportSelectionToWorkbench({
@@ -53,20 +53,20 @@ async function main() {
       console.log(`${c.bold}${c.green}║  ✓ ĐÃ ĐƯA COMPONENT "${result.name.toUpperCase()}" VÀO WORKBENCH SHOWROOM!       ║${c.reset}`);
       console.log(`${c.bold}${c.green}╚══════════════════════════════════════════════════════════════════╝${c.reset}\n`);
 
-      console.log(`  ${c.bold}Tên Component:${c.reset} ${c.cyan}${result.name}${c.reset} (${result.category})`);
-      console.log(`  ${c.bold}Các file đã tạo/đồng bộ:${c.reset}`);
+      console.log(`  ${c.bold}Component name:${c.reset} ${c.cyan}${result.name}${c.reset} (${result.category})`);
+      console.log(`  ${c.bold}Files created/synced:${c.reset}`);
       result.savedFiles.forEach(f => {
         console.log(`    ${c.green}✓${c.reset} ${f}`);
       });
 
-      console.log(`\n  ${c.bold}Snippet VS Code:${c.reset} Gõ ${c.yellow}c-${result.name}${c.reset} để chèn nhanh.`);
+      console.log(`\n  ${c.bold}VS Code snippet:${c.reset} Type ${c.yellow}c-${result.name}${c.reset} to insert it.`);
       console.log(`  ${c.bold}Showroom URL:${c.reset}    ${c.cyan}http://localhost:8686/__workbench/#sec-${result.name}${c.reset}\n`);
     } else {
       console.log(`\n${c.yellow}⚠️  ${result.message}${c.reset}`);
-      console.log(`${c.gray}Mẹo: Hãy quét khối thẻ HTML component hoặc đặt con trỏ vào bên trong thẻ trong VS Code rồi chạy lại task!${c.reset}\n`);
+      console.log(`${c.gray}Tip: select the component HTML block, or place the cursor inside the tag in VS Code, then run the task again!${c.reset}\n`);
     }
   } catch (err) {
-    console.error(`\n${c.red}❌ Lỗi khi xuất component:${c.reset}`, err.message);
+    console.error(`\n${c.red}❌ Component export failed:${c.reset}`, err.message);
   }
 }
 

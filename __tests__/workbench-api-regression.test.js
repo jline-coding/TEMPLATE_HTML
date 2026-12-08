@@ -27,8 +27,10 @@ async function requestImport(
         method,
         headers: {
             host: "localhost:8686",
+            origin: "http://localhost:8686",
             "x-workbench-token": token,
         },
+        socket: { remoteAddress: "127.0.0.1" },
         on(event, fn) {
             if (event === "data") fn(Buffer.from(body));
             if (event === "end") fn();

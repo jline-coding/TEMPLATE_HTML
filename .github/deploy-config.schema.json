@@ -5,19 +5,19 @@
   "properties": {
     "source_folder": {
       "type": "string",
-      "description": "Thư mục chứa code sau khi build (ví dụ: dist, public)"
+      "description": "Folder holding the built code (e.g. dist, public)"
     },
     "build_command": {
       "type": "string",
-      "description": "Lệnh build được chạy nếu has_build_step = true"
+      "description": "Build command run when has_build_step = true"
     },
     "project_dir": {
       "type": "string",
-      "description": "Tên thư mục dự án dùng chung cho production và test (có thể override riêng trong từng môi trường)"
+      "description": "Project folder name shared by production and test (can be overridden per environment)"
     },
     "htaccess": {
       "type": "string",
-      "description": "Chế độ xử lý .htaccess mặc định cho các môi trường: \"merge\" (mặc định: tự ghép basic_auth với public/.htaccess), \"basic_auth_only\" (chỉ dùng basic_auth), \"preserve\" (giữ nguyên .htaccess sẵn có trên server), hoặc đường dẫn file tương đối trong repo (vd: \".htaccess.test\"). Có thể override riêng trong từng môi trường."
+      "description": "Default .htaccess mode for all environments: \"merge\" (default: combine basic_auth with public/.htaccess), \"basic_auth_only\" (basic_auth only), \"preserve\" (keep the existing .htaccess on the server), or a relative file path in the repo (e.g. \".htaccess.test\"). Can be overridden per environment."
     },
     "production": {
       "$ref": "#/definitions/environment"
@@ -34,15 +34,15 @@
         "deploy_method": {
           "type": "string",
           "enum": ["ftp", "ssh", "zip"],
-          "description": "Phương thức triển khai"
+          "description": "Deploy method"
         },
         "server": {
           "type": "string",
-          "description": "Tên server dùng để match với secret trong GitHub Actions (ví dụ: XCORE -> XCORE_CONFIG)"
+          "description": "Server name matched to a GitHub Actions secret (e.g. XCORE -> XCORE_CONFIG)"
         },
         "project_dir": {
           "type": "string",
-          "description": "Đường dẫn thư mục dự án trên server (tính từ root_path)"
+          "description": "Project folder path on the server (relative to root_path)"
         },
         "basic_auth": {
           "type": "object",
@@ -51,11 +51,11 @@
             "password": { "type": "string" }
           },
           "required": ["username", "password"],
-          "description": "Tùy chọn thiết lập Basic Auth bảo vệ thư mục"
+          "description": "Optional Basic Auth protection for the folder"
         },
         "htaccess": {
           "type": "string",
-          "description": "Chế độ xử lý .htaccess riêng cho môi trường này: \"merge\" (mặc định: ghép basic_auth với public/.htaccess), \"basic_auth_only\" (chỉ dùng basic_auth, bỏ qua public/.htaccess), \"preserve\" (giữ nguyên .htaccess trên server, chỉ cập nhật block Basic Auth nếu bật), hoặc đường dẫn file tương đối trong repo (vd: \".htaccess.test\", \"config/.htaccess.prod\")."
+          "description": "The .htaccess mode for this environment: \"merge\" (default: combine basic_auth with public/.htaccess), \"basic_auth_only\" (basic_auth only, ignore public/.htaccess), \"preserve\" (keep the .htaccess on the server and only update the Basic Auth block when enabled), or a relative file path in the repo (e.g. \".htaccess.test\", \"config/.htaccess.prod\")."
         }
       },
       "required": ["deploy_method", "server"]

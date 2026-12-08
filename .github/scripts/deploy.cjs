@@ -17,6 +17,75 @@ const PROTECTED_FILES = ['.repo_lock', '.htaccess', '.htpasswd', '.deploy_sha', 
 const HTACCESS_BEGIN_MARKER = '# BEGIN AUTO BASIC AUTH';
 const HTACCESS_END_MARKER = '# END AUTO BASIC AUTH';
 
+/** Mailform Pro deploy policy shared with deploy-rsync.sh (loaded when the deploy starts). */
+function mailformproTools() {
+    return require(path.join(__dirname, 'mailformpro.cjs'));
+}
+
+/** Server-side runtime data (Mailform Pro logs/uploads, iplogs counters) that a deploy never overwrites or deletes. */
+function isRuntimeData(relPath) {
+    const rel = String(relPath).replace(/\\/g, '/');
+    return /(^|\/)mailformpro\/data(\/|$)/.test(rel) || /(^|\/)iplogs\/[^/]*\.dat\.cgi$/.test(rel);
+}
+
+/** True when the remote file exists (FTP SIZE succeeds). */
+async function remoteFileExists(client, ftpRoot, remotePath) {
+    await client.cd(ftpRoot);
+    const exists = await client.size(remotePath).then(() => true, () => false);
+    await client.cd(ftpRoot);
+    return exists;
+}
+
+/** Uploads runtime data files that do not exist on the server yet (new log files, empty counters). */
+async function seedRuntimeData(client, ftpRoot, localDir, remoteDir) {
+    let seeded = 0;
+    for (const relPath of walkDir(localDir)) {
+        if (!isRuntimeData(relPath)) continue;
+        const remotePath = `${remoteDir}/${relPath}`;
+        if (await remoteFileExists(client, ftpRoot, remotePath)) continue;
+        await client.ensureDir(path.posix.dirname(remotePath));
+        await client.cd(ftpRoot);
+        await client.uploadFrom(path.join(localDir, relPath), remotePath);
+        seeded++;
+        console.log(`   >> ${relPath} (new data file)`);
+    }
+    return seeded;
+}
+
+/**
+ * Applies the Mailform Pro permission plan with SITE CHMOD (the FTP user owns the files).
+ * Returns the paths that could not be changed.
+ */
+async function applyMailformproPermissions(client, ftpRoot, localDir, remoteDir, mode) {
+    const plan = mailformproTools().permissionPlan(localDir, mode);
+    const failed = [];
+    for (const { rel, mode: octal } of plan) {
+        try {
+            await client.cd(ftpRoot);
+            await client.send(`SITE CHMOD ${octal} ${remoteDir}/${rel}`);
+        } catch (err) {
+            failed.push({ rel, octal, reason: err.message });
+        }
+    }
+    await client.cd(ftpRoot);
+    return { total: plan.length, failed };
+}
+
+/** Applies and reports Mailform Pro permissions; a failure marks the deploy as failed. */
+async function reportMailformproPermissions(client, ftpRoot, localDir, remoteDir, mode) {
+    console.log(`Mailform Pro permissions (mode: ${mode})...`);
+    const result = await applyMailformproPermissions(client, ftpRoot, localDir, remoteDir, mode);
+    if (result.total === 0) {
+        console.log('   [INFO] Mailform Pro is not used in this site.');
+    } else if (result.failed.length === 0) {
+        console.log(`   [OK] Mailform Pro permissions applied (${result.total} paths).`);
+    } else {
+        for (const item of result.failed.slice(0, 10)) console.error(`   [ERROR] ${item.rel}: SITE CHMOD ${item.octal} failed (${item.reason})`);
+        console.error(`   [ERROR] ${result.failed.length} of ${result.total} Mailform Pro path(s) could not be changed. Set them in the server file manager, or set mailformpro_permissions in deploy-config.json.`);
+        process.exitCode = 1;
+    }
+}
+
 /**
  * Hash password using apr1 (MD5-APR1) algorithm for .htpasswd.
  * Tries openssl first (strong), falls back to apache-crypt (DES) for compatibility.
@@ -108,8 +177,8 @@ function resolveHtaccessConfig(rawValue, sourceFolder, cwd = process.cwd()) {
         forbiddenPattern.test(value)
     ) {
         throw new Error(
-            `[SECURITY P0] htaccess "${value}" khong hop le hoac chua path traversal! ` +
-            'Chi cho phep: "merge", "basic_auth_only", "preserve", hoac duong dan file tuong doi an toan trong repo.'
+            `[SECURITY P0] htaccess "${value}" is invalid or contains path traversal! ` +
+            'Allowed: "merge", "basic_auth_only", "preserve", or a safe relative file path inside the repo.'
         );
     }
 
@@ -117,15 +186,15 @@ function resolveHtaccessConfig(rawValue, sourceFolder, cwd = process.cwd()) {
     const resolvedTarget = path.resolve(resolvedCwd, value);
     const relTarget = path.relative(resolvedCwd, resolvedTarget);
     if (!relTarget || relTarget.startsWith('..') || path.isAbsolute(relTarget)) {
-        throw new Error(`[SECURITY P0] htaccess "${value}" vuot ra ngoai thu muc du an!`);
+        throw new Error(`[SECURITY P0] htaccess "${value}" points outside the project folder!`);
     }
 
     if (!fs.existsSync(resolvedTarget)) {
-        throw new Error(`Khong tim thay file htaccess tuy chinh: "${value}"!`);
+        throw new Error(`Custom htaccess file not found: "${value}"!`);
     }
 
     if (typeof fs.statSync === 'function' && !fs.statSync(resolvedTarget).isFile()) {
-        throw new Error(`Duong dan htaccess "${value}" khong phai la file hop le!`);
+        throw new Error(`htaccess path "${value}" is not a valid file!`);
     }
 
     if (typeof fs.realpathSync === 'function') {
@@ -133,7 +202,7 @@ function resolveHtaccessConfig(rawValue, sourceFolder, cwd = process.cwd()) {
         const realTarget = fs.realpathSync(resolvedTarget);
         const realRel = path.relative(realCwd, realTarget);
         if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
-            throw new Error(`[SECURITY P0] htaccess symlink "${value}" tro ra ngoai thu muc du an!`);
+            throw new Error(`[SECURITY P0] htaccess symlink "${value}" points outside the project folder!`);
         }
     }
 
@@ -178,19 +247,19 @@ async function syncHtaccessFtp(client, ftpRoot, targetDir, config, serverInfo, h
             const htaccessLocal = path.join(TMP_DIR, '.htaccess');
             fs.writeFileSync(htaccessLocal, finalContent);
             await client.uploadFrom(htaccessLocal, `${targetDir}/.htaccess`);
-            console.log('[OK] .htaccess da cap nhat block Basic Auth va giu nguyen rule tren server (mode: preserve).');
+            console.log('[OK] .htaccess Basic Auth block updated; server rules kept (mode: preserve).');
         } else if (hasMarker) {
             if (preservedBody) {
                 const htaccessLocal = path.join(TMP_DIR, '.htaccess');
                 fs.writeFileSync(htaccessLocal, `${preservedBody}\n`);
                 await client.uploadFrom(htaccessLocal, `${targetDir}/.htaccess`);
-                console.log('[OK] Da go bo block Basic Auth tu dong va giu nguyen rule tren server (mode: preserve).');
+                console.log('[OK] Removed the auto Basic Auth block; server rules kept (mode: preserve).');
             } else {
                 try { await client.remove(`${targetDir}/.htaccess`); } catch (e) {}
-                console.log('[OK] Da go bo .htaccess (chi chua block Basic Auth tu dong).');
+                console.log('[OK] Removed .htaccess (it only held the auto Basic Auth block).');
             }
         } else {
-            console.log('[INFO] htaccess=preserve -> giu nguyen .htaccess hien co tren server.');
+            console.log('[INFO] htaccess=preserve -> keeping the existing .htaccess on the server.');
         }
         return;
     }
@@ -205,10 +274,10 @@ async function syncHtaccessFtp(client, ftpRoot, targetDir, config, serverInfo, h
         const htaccessLocal = path.join(TMP_DIR, '.htaccess');
         fs.writeFileSync(htaccessLocal, finalContent);
         await client.uploadFrom(htaccessLocal, `${targetDir}/.htaccess`);
-        console.log(`[OK] .htaccess da dong bo (mode: ${htaccessResolved.mode}).`);
+        console.log(`[OK] .htaccess synced (mode: ${htaccessResolved.mode}).`);
     } else {
         try { await client.remove(`${targetDir}/.htaccess`); } catch (e) {}
-        console.log('[INFO] Da go bo .htaccess (khong co basic_auth va khong co rule .htaccess nguon).');
+        console.log('[INFO] Removed .htaccess (no basic_auth and no source .htaccess rules).');
     }
 }
 
@@ -265,21 +334,24 @@ function validateConfig(config) {
     const errors = [];
 
     if (!config.server || typeof config.server !== 'string') {
-        errors.push('Thieu truong "server" (string)');
+        errors.push('Missing field "server" (string)');
     }
     if (!config.project_dir || typeof config.project_dir !== 'string') {
-        errors.push('Thieu truong "project_dir" (string)');
+        errors.push('Missing field "project_dir" (string)');
     }
     if (!config.source_folder || typeof config.source_folder !== 'string') {
-        errors.push('Thieu truong "source_folder" (string)');
+        errors.push('Missing field "source_folder" (string)');
     }
     if (config.basic_auth) {
         if (!config.basic_auth.username || !config.basic_auth.password) {
-            errors.push('Truong "basic_auth" neu co thi phai chua "username" va "password"');
+            errors.push('Field "basic_auth", when set, must contain "username" and "password"');
         }
     }
     if (config.htaccess !== undefined && typeof config.htaccess !== 'string') {
-        errors.push('Truong "htaccess" neu co thi phai la kieu string');
+        errors.push('Field "htaccess", when set, must be a string');
+    }
+    if (config.mailformpro_permissions != null && config.mailformpro_permissions !== 'standard' && config.mailformpro_permissions !== 'suexec') {
+        errors.push('Field "mailformpro_permissions" must be "standard" or "suexec"');
     }
 
     return errors;
@@ -332,12 +404,13 @@ function diffManifest(oldManifest, newManifest) {
 /**
  * Upload all files from a local directory to FTP (recursive).
  */
-async function uploadDirectory(client, localDir, remoteDir, ftpRoot) {
+async function uploadDirectory(client, localDir, remoteDir, ftpRoot, skip = null) {
     const files = walkDir(localDir);
     let uploadCount = 0;
 
     for (const relPath of files) {
         if (PROTECTED_FILES.includes(relPath) || relPath.startsWith('.deploy/')) continue;
+        if (skip && skip(relPath)) continue;
         const localFilePath = path.join(localDir, relPath);
         const remoteFilePath = `${remoteDir}/${relPath}`;
 
@@ -363,7 +436,7 @@ async function uploadDirectory(client, localDir, remoteDir, ftpRoot) {
  * ~10-50x faster than uploading individual files.
  * Auto-fallback to uploadDirectory if failed.
  */
-async function uploadViaZip(client, localDir, remoteDir, ftpRoot, config, serverInfo) {
+async function uploadViaZip(client, localDir, remoteDir, ftpRoot, config, serverInfo, keepRuntimeData = false) {
     const zipPath = path.join(TMP_DIR, '_deploy_bundle.zip');
     const token = crypto.randomBytes(16).toString('hex');
     const filenameToken = crypto.randomBytes(16).toString('hex');
@@ -372,19 +445,20 @@ async function uploadViaZip(client, localDir, remoteDir, ftpRoot, config, server
 
     try {
         // 1. Create ZIP (exclude root protected files only so subdirectory .htaccess files are preserved)
-        console.log('Dang nen source thanh ZIP...');
+        console.log('Compressing source into ZIP...');
         try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
         execSync(
-            `cd "${localDir}" && zip -r "${zipPath}" . -x '.htaccess' '.htpasswd' '.repo_lock' '.deploy_sha' '.deploy_manifest.json' '.deploy/*' '.DS_Store' '*/.DS_Store'`,
+            `cd "${localDir}" && zip -r "${zipPath}" . -x '.htaccess' '.htpasswd' '.repo_lock' '.deploy_sha' '.deploy_manifest.json' '.deploy/*' '.DS_Store' '*/.DS_Store'` +
+                (keepRuntimeData ? ` '*mailformpro/data/*' '*iplogs/*.dat.cgi'` : ''),
             { stdio: 'pipe' }
         );
         const zipSize = fs.statSync(zipPath).size;
         console.log(`   ZIP size: ${(zipSize / 1024 / 1024).toFixed(2)} MB`);
 
         // 2. Upload ZIP
-        console.log('Dang upload ZIP len server...');
+        console.log('Uploading ZIP to server...');
         await client.uploadFrom(zipPath, `${remoteDir}/_deploy_bundle.zip`);
-        console.log('   [OK] Upload ZIP hoan tat.');
+        console.log('   [OK] ZIP upload complete.');
 
         // 3. Create and upload PHP extractor (self-destructs after use, expires 5min)
         const phpContent = `<?php
@@ -419,32 +493,6 @@ if ($zip->open($zipFile) === TRUE) {
     $count = $zip->numFiles;
     $zip->close();
 
-    // Auto set permissions for MailformPro dynamically anywhere it exists
-    try {
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator(__DIR__, RecursiveDirectoryIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::SELF_FIRST
-        );
-        foreach ($iterator as $item) {
-            if ($item->isDir() && $item->getFilename() === 'mailformpro') {
-                $mfp_dir = $item->getPathname();
-                @chmod($mfp_dir, 0755);
-                if (is_dir($mfp_dir . '/data')) @chmod($mfp_dir . '/data', 0777);
-                if (file_exists($mfp_dir . '/mailformpro.cgi')) @chmod($mfp_dir . '/mailformpro.cgi', 0755);
-                
-                $parent_dir = dirname($mfp_dir);
-                $iplogs_dir = $parent_dir . '/iplogs';
-                if (is_dir($iplogs_dir)) {
-                    @chmod($iplogs_dir, 0755);
-                    if (file_exists($iplogs_dir . '/iplogs.cgi')) @chmod($iplogs_dir . '/iplogs.cgi', 0755);
-                    if (file_exists($iplogs_dir . '/iplogs.dat.cgi')) @chmod($iplogs_dir . '/iplogs.dat.cgi', 0777);
-                }
-            }
-        }
-    } catch (Exception $e) {
-        // Ignore errors to ensure deployment completes even if permission scan fails
-    }
-
     unlink($zipFile);
     unlink(__FILE__);
     echo json_encode(['ok' => true, 'files' => $count]);
@@ -454,14 +502,14 @@ if ($zip->open($zipFile) === TRUE) {
 ?>`;
         fs.writeFileSync(path.join(TMP_DIR, '_extractor.php'), phpContent);
         await client.uploadFrom(path.join(TMP_DIR, '_extractor.php'), phpRemotePath);
-        console.log('   [OK] PHP extractor da upload.');
+        console.log('   [OK] PHP extractor uploaded.');
 
         // 4. Call PHP via HTTP to extract
         const domain = serverInfo.host.replace(/^ftp\./i, '');
         const webPath = serverInfo.root_path.replace(/^.*?\/public_html\/?/, '/');
         const siteUrl = `https://${domain}${webPath}`;
         const extractUrl = `${siteUrl}/${config.project_dir}/${phpFilename}`;
-        console.log(`Goi PHP extractor (Header-Auth): ${domain}${webPath}/${config.project_dir}/_extract_***.php`);
+        console.log(`Calling PHP extractor (Header-Auth): ${domain}${webPath}/${config.project_dir}/_extract_***.php`);
 
         const result = await httpGet(extractUrl, {
             'X-Deploy-Token': token
@@ -469,21 +517,21 @@ if ($zip->open($zipFile) === TRUE) {
         const parsed = JSON.parse(result);
 
         if (parsed.ok) {
-            console.log(`   [OK] Giai nen thanh cong: ${parsed.files} files.`);
+            console.log(`   [OK] Extracted successfully: ${parsed.files} files.`);
         } else {
-            throw new Error(`PHP extraction loi: ${parsed.error}`);
+            throw new Error(`PHP extraction error: ${parsed.error}`);
         }
 
     } catch (err) {
-        console.warn(`[WARN] ZIP deploy that bai: ${err.message}`);
-        console.log('Fallback: Upload tung file...');
+        console.warn(`[WARN] ZIP deploy failed: ${err.message}`);
+        console.log('Fallback: uploading files one by one...');
 
         // Cleanup ZIP + PHP on server
         try { await client.remove(`${remoteDir}/_deploy_bundle.zip`); } catch { /* ignore */ }
         try { await client.remove(phpRemotePath); } catch { /* ignore */ }
 
         // Fallback
-        await uploadDirectory(client, localDir, remoteDir, ftpRoot);
+        await uploadDirectory(client, localDir, remoteDir, ftpRoot, keepRuntimeData ? isRuntimeData : null);
     } finally {
         // Cleanup local
         try { fs.unlinkSync(zipPath); } catch { /* ignore */ }
@@ -504,7 +552,7 @@ function httpGet(url, customHeaders = {}, basicAuth = null, maxRedirects = 5) {
         const mod = urlObj.protocol === 'https:' ? https : http;
         
         if (urlObj.protocol !== 'https:') {
-            console.warn('⚠️  [SECURITY WARNING] Dang goi file giai nen qua HTTP (khong phai HTTPS). Nguy co bi nghen hoac intercept du lieu!');
+            console.warn('⚠️  [SECURITY WARNING] Calling the extractor over HTTP (not HTTPS). Data may be intercepted!');
         }
 
         const options = {
@@ -558,7 +606,7 @@ function httpGet(url, customHeaders = {}, basicAuth = null, maxRedirects = 5) {
 async function connectWithRetry(client, serverInfo, maxRetries = 3) {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
-            console.log(`Dang ket noi FTP (lan ${attempt}/${maxRetries})...`);
+            console.log(`Connecting to FTP (attempt ${attempt}/${maxRetries})...`);
             await client.access({
                 host: serverInfo.host,
                 user: serverInfo.user,
@@ -566,12 +614,12 @@ async function connectWithRetry(client, serverInfo, maxRetries = 3) {
                 secure: true,
                 secureOptions: { rejectUnauthorized: false }, // WARNING: SSL verification disabled for compatibility
             });
-            console.log(`[OK] Ket noi FTP thanh cong: ${serverInfo.host}`);
+            console.log(`[OK] FTP connected: ${serverInfo.host}`);
             return;
         } catch (err) {
-            console.error(`[WARN] Lan ${attempt} that bai: ${err.message}`);
+            console.error(`[WARN] Attempt ${attempt} failed: ${err.message}`);
             if (attempt === maxRetries) {
-                throw new Error(`Khong the ket noi FTP sau ${maxRetries} lan thu: ${err.message}`);
+                throw new Error(`Could not connect to FTP after ${maxRetries} attempts: ${err.message}`);
             }
             await new Promise((resolve) => setTimeout(resolve, 3000));
         }
@@ -585,13 +633,13 @@ async function connectWithRetry(client, serverInfo, maxRetries = 3) {
 async function runDeploy() {
     console.log('');
     console.log('================================================');
-    console.log('   HE THONG DEPLOY AN TOAN - KHOI DONG');
+    console.log('   SAFE DEPLOY SYSTEM - STARTING');
     console.log('================================================');
     console.log('');
 
     // --- Read & validate config ---
     if (!fs.existsSync('deploy-config.json')) {
-        console.error('[ERROR] Khong tim thay file deploy-config.json!');
+        console.error('[ERROR] deploy-config.json not found!');
         process.exit(1);
     }
 
@@ -604,8 +652,8 @@ async function runDeploy() {
 
     const envConfig = rawConfig[deployEnv];
     if (!envConfig) {
-        console.error(`[ERROR] Khong tim thay config "${deployEnv}" trong deploy-config.json!`);
-        console.error(`   Can co khoi "${deployEnv}" chua: server, project_dir, basic_auth.`);
+        console.error(`[ERROR] Config "${deployEnv}" not found in deploy-config.json!`);
+        console.error(`   Add a "${deployEnv}" block with: server, project_dir, basic_auth.`);
         process.exit(1);
     }
 
@@ -617,7 +665,11 @@ async function runDeploy() {
         project_dir: envConfig.project_dir || rawConfig.project_dir,
         basic_auth: envConfig.basic_auth,
         htaccess: envConfig.htaccess !== undefined ? envConfig.htaccess : (rawConfig.htaccess !== undefined ? rawConfig.htaccess : 'merge'),
+        mailformpro_permissions: envConfig.mailformpro_permissions || rawConfig.mailformpro_permissions || 'standard',
     };
+    // DEPLOY_DRY_RUN=true lists what would change on the server without writing anything.
+    const dryRun = process.env.DEPLOY_DRY_RUN === 'true';
+    if (dryRun) console.log('DRY RUN: nothing is written to the server.');
 
     // Helper to mask project directory to prevent leaking server structure
     const maskedDir = config.project_dir.length > 5 
@@ -649,7 +701,7 @@ async function runDeploy() {
 
     if (!fs.existsSync(config.source_folder)) {
         console.error(`[ERROR] Source folder "${config.source_folder}" does not exist!`);
-        console.error(`   Vui long chac chan ban da build source hoac kiem tra lai ten source_folder.`);
+        console.error(`   Make sure the source is built, or check the source_folder name.`);
         process.exit(1);
     }
 
@@ -681,7 +733,7 @@ async function runDeploy() {
         process.exit(1);
     }
 
-    // Đọc server config từ biến môi trường đã được bóc tách
+    // Read server config from the parsed environment variables
     const serverInfo = {
         host: process.env.SSH_HOST || '',
         user: process.env.SSH_USER || '',
@@ -716,6 +768,10 @@ async function runDeploy() {
 
         const ftpRoot = await client.pwd();
 
+        // CGI scripts with CRLF line endings fail on the server (500).
+        const converted = mailformproTools().normalizeLineEndings(config.source_folder);
+        if (converted.length) console.log(`[OK] Converted ${converted.length} CGI/Perl file(s) to LF line endings.`);
+
         // SECURITY LAYER 2: REPO LOCK (prevent accidental overwrite)
         // Lock ID = repo + environment (e.g. "user/repo:production")
         // Prevents staging from overwriting production even with same repo
@@ -740,7 +796,7 @@ async function runDeploy() {
                     await client.cd(targetDir);
                 } catch (e1) {
                     try {
-                        await client.cd(targetDir); // Phục hồi lại đường dẫn targetDir sau khi e1 lỗi
+                        await client.cd(targetDir); // Return to targetDir after e1 fails
                         await client.downloadTo(lockFileLocal, '.deploy/.repo_lock');
                     } catch (e2) {
                         await client.downloadTo(lockFileLocal, '.repo_lock'); // Fallback
@@ -748,7 +804,7 @@ async function runDeploy() {
                 }
                 const lockOwner = fs.readFileSync(lockFileLocal, 'utf8').trim();
 
-                // Tương thích ngược: Nếu lockOwner là bản cũ (không có :env) nhưng đúng repo, thì cho qua
+                // Backward compatibility: accept an old lockOwner without :env when the repo matches
                 if (lockOwner !== lockId && lockOwner !== process.env.GITHUB_REPO) {
                     throw new Error(
                         `[SECURITY] Directory [${config.project_dir}] belongs to [${lockOwner}]. ` +
@@ -784,6 +840,13 @@ async function runDeploy() {
         if (isFirstDeploy) {
             console.log('');
             console.log('--- FIRST DEPLOY: Setup structure & security ---');
+            if (dryRun) {
+                const files = walkDir(config.source_folder);
+                files.slice(0, 50).forEach((f) => console.log(`   + ${f}`));
+                console.log(`[INFO] ${files.length} file(s) would be uploaded.`);
+                console.log('[OK] DRY RUN finished - nothing was written to the server.');
+                return;
+            }
 
             await client.cd(ftpRoot);
             await client.ensureDir(targetDir);
@@ -816,6 +879,8 @@ async function runDeploy() {
             await client.uploadFrom(path.join(TMP_DIR, '.deploy_sha'), `${remoteMetaDir}/.deploy_sha`);
             console.log(`SHA saved: ${currentSha.substring(0, 8)}`);
 
+            await reportMailformproPermissions(client, ftpRoot, config.source_folder, targetDir, config.mailformpro_permissions);
+
             console.log('');
             console.log('[OK] First deploy completed!');
         }
@@ -828,9 +893,11 @@ async function runDeploy() {
             console.log('');
             console.log('--- UPDATE: Comparing manifest files ---');
 
-            await client.cd(ftpRoot);
-            await client.ensureDir(remoteMetaDir);
-            await client.cd(ftpRoot);
+            if (!dryRun) {
+                await client.cd(ftpRoot);
+                await client.ensureDir(remoteMetaDir);
+                await client.cd(ftpRoot);
+            }
 
             // Check SHA - quick skip if no changes (still re-syncs .htaccess)
             let lastDeployedSha = '';
@@ -855,6 +922,10 @@ async function runDeploy() {
             console.log(`Current SHA:  ${currentSha.substring(0, 8)}`);
 
             if (lastDeployedSha === currentSha) {
+                if (dryRun) {
+                    console.log('[INFO] SHA matched - nothing to update.');
+                    return;
+                }
                 await syncHtaccessFtp(client, ftpRoot, targetDir, config, serverInfo, htaccessResolved);
                 console.log('[INFO] SHA matched - nothing to update.');
                 return;
@@ -887,10 +958,25 @@ async function runDeploy() {
             }
 
             // SECURITY LAYER 3: PROTECTED FILES (shared top-level PROTECTED_FILES)
+            if (dryRun) {
+                if (!oldManifest) {
+                    console.log(`[INFO] No manifest on the server: all ${totalFiles} file(s) would be uploaded (server data files are kept).`);
+                } else {
+                    const preview = diffManifest(oldManifest, currentManifest);
+                    preview.added.forEach((f) => console.log(`   + ${f}`));
+                    preview.modified.forEach((f) => console.log(`   ~ ${f}${isRuntimeData(f) ? ' (kept: server data)' : ''}`));
+                    preview.deleted.forEach((f) => console.log(`   - ${f}${isRuntimeData(f) ? ' (kept: server data)' : ''}`));
+                    console.log(`[INFO] ${preview.added.length} new, ${preview.modified.length} modified, ${preview.deleted.length} deleted.`);
+                }
+                console.log('[OK] DRY RUN finished - nothing was written to the server.');
+                return;
+            }
+
             if (!oldManifest) {
-                // --- No old manifest -> Full ZIP upload ---
+                // --- No old manifest -> Full ZIP upload (server data files are kept) ---
                 console.log('Switching to full source upload (ZIP)...');
-                await uploadViaZip(client, config.source_folder, targetDir, ftpRoot, config, serverInfo);
+                await uploadViaZip(client, config.source_folder, targetDir, ftpRoot, config, serverInfo, true);
+                await seedRuntimeData(client, ftpRoot, config.source_folder, targetDir);
             } else {
                 // --- Compare manifests -> Only upload changed files ---
                 const diff = diffManifest(oldManifest, currentManifest);
@@ -907,6 +993,10 @@ async function runDeploy() {
                         if (PROTECTED_FILES.includes(relPath) || relPath.startsWith('.deploy/')) continue;
                         const localFilePath = path.join(config.source_folder, relPath);
                         const ftpFilePath = `${targetDir}/${relPath}`;
+                        if (isRuntimeData(relPath) && await remoteFileExists(client, ftpRoot, ftpFilePath)) {
+                            console.log(`   == ${relPath} (kept: server data)`);
+                            continue;
+                        }
                         const remoteFileDir = path.posix.dirname(ftpFilePath);
                         await client.cd(ftpRoot);
                         await client.ensureDir(remoteFileDir);
@@ -919,6 +1009,7 @@ async function runDeploy() {
                     const dirsToCheck = new Set();
                     for (const relPath of diff.deleted) {
                         if (PROTECTED_FILES.includes(relPath) || relPath.startsWith('.deploy/')) continue;
+                        if (isRuntimeData(relPath)) continue;
                         const ftpFilePath = `${targetDir}/${relPath}`;
                         try {
                             await client.remove(ftpFilePath);
@@ -969,6 +1060,7 @@ async function runDeploy() {
             fs.writeFileSync(path.join(TMP_DIR, '.deploy_sha'), currentSha);
             await client.uploadFrom(path.join(TMP_DIR, '.deploy_sha'), `${remoteMetaDir}/.deploy_sha`);
             console.log(`SHA + manifest updated: ${currentSha.substring(0, 8)}`);
+            await reportMailformproPermissions(client, ftpRoot, config.source_folder, targetDir, config.mailformpro_permissions);
             console.log('[OK] Update completed!');
         }
     } catch (error) {

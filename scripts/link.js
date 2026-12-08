@@ -28,28 +28,28 @@ try {
     });
   }
 } catch (e) {
-  console.error('❌ Lỗi không đọc được file .env', e);
+  console.error('❌ Error: could not read the .env file', e);
 }
 
 console.log('\n╔════════════════════════════════════════╗');
-console.log('║        Tạo Symlink / Junction          ║');
+console.log('║        Create Symlink / Junction       ║');
 console.log('╚════════════════════════════════════════╝\n');
 
 if (!WEB_ROOT) {
-  console.error('❌ Lỗi: Chưa cấu hình WEB_ROOT trong file .env');
-  console.log('Vui lòng thêm biến WEB_ROOT (ví dụ: WEB_ROOT=D:\\laragon\\www) vào file .env');
+  console.error('❌ Error: WEB_ROOT is not set in .env');
+  console.log('Please add WEB_ROOT to .env (e.g. WEB_ROOT=D:\\laragon\\www)');
   process.exit(1);
 }
 
 if (!existsSync(WEB_ROOT)) {
-  console.error(`❌ Lỗi: Thư mục WEB_ROOT '${WEB_ROOT}' không tồn tại trên máy tính.`);
-  console.log('Hãy kiểm tra lại đường dẫn XAMPP, Laragon, MAMP hoặc Valet của bạn.');
+  console.error(`❌ Error: WEB_ROOT folder '${WEB_ROOT}' does not exist on this computer.`);
+  console.log('Check your XAMPP, Laragon, MAMP or Valet path.');
   process.exit(1);
 }
 
 if (!existsSync(SRC_DIR)) {
-  console.error(`❌ Lỗi: Thư mục chứa code '${SRC_DIR}' không tồn tại.`);
-  console.log(`Vui lòng chạy lệnh "npm run build" hoặc "npm run dev" để khởi tạo thư mục ${SOURCE_FOLDER} trước.`);
+  console.error(`❌ Error: code folder '${SRC_DIR}' does not exist.`);
+  console.log(`Run "npm run build" or "npm run dev" first to create the ${SOURCE_FOLDER} folder.`);
   process.exit(1);
 }
 
@@ -67,9 +67,9 @@ try {
 
 const targetPath = resolve(WEB_ROOT, projectName);
 
-console.log(`🔗 Đang tiến hành kết nối source thư mục '${projectName}'...`);
-console.log(`👉 Source (Từ): ${SRC_DIR}`);
-console.log(`👉 Target (Đến): ${targetPath}\n`);
+console.log(`🔗 Linking source folder '${projectName}'...`);
+console.log(`👉 Source (from): ${SRC_DIR}`);
+console.log(`👉 Target (to): ${targetPath}\n`);
 
 // Remove existing target safely if it's a symlink or junction
 if (existsSync(targetPath)) {
@@ -85,13 +85,13 @@ if (existsSync(targetPath)) {
     } catch {
       try { rmdirSync(targetPath); } catch {} // For junctions on Windows
     }
-    console.log(`♻️  Đã gỡ symlink cũ thành công.`);
+    console.log(`♻️  Removed the old symlink.`);
   } else {
     const stat = existsSync(targetPath) ? lstatSync(targetPath) : null;
     if (stat && (stat.isSymbolicLink() || stat.isDirectory())) {
       // Junction logic trick
-       console.error(`❌ Lỗi: Thư mục '${targetPath}' đã tồn tại và là một thư mục thật (không phải symlink).`);
-       console.error('Vui lòng xóa hoặc đổi tên nó bằng tay trên máy tính để tránh mất dữ liệu, sau đó chạy lại lệnh.');
+       console.error(`❌ Error: '${targetPath}' already exists and is a real folder (not a symlink).`);
+       console.error('Delete or rename it manually to avoid data loss, then run the command again.');
        process.exit(1);
     }
   }
@@ -106,18 +106,18 @@ try {
     // create dir symlink on mac/linux
     symlinkSync(SRC_DIR, targetPath, 'dir');
   }
-  console.log(`✅ Thành công! Bạn có thể truy cập dự án vào thư mục local server của mình.`);
+  console.log(`✅ Done! You can now open the project from your local server folder.`);
 } catch (error) {
-  console.error('\n❌ Không thể tạo symlink tự động.');
+  console.error('\n❌ Could not create the symlink automatically.');
   
   const osPlatform = platform();
   if (osPlatform === 'win32') {
-    console.log('⚠️ Không thể tạo Junction link.');
-    console.log('👉 Vui lòng mở CMD/PowerShell bằng quyền Administrator (Run as Administrator) và chạy lại lệnh:');
+    console.log('⚠️ Could not create the Junction link.');
+    console.log('👉 Open CMD/PowerShell as Administrator (Run as Administrator) and run:');
     console.log('   npm run link');
   } else {
-    console.log('\n⚠️ Mac / Linux yêu cầu quyền Sudo (Quản trị viên) để tạo Symlink ở thư mục hệ thống.');
-    console.log('👉 Bạn hãy gõ lệnh dưới đây:');
+    console.log('\n⚠️ Mac / Linux needs sudo (administrator) rights to create a symlink in a system folder.');
+    console.log('👉 Run the command below:');
     console.log('   sudo npm run link');
   }
   process.exit(1);

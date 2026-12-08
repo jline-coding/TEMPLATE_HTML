@@ -42,7 +42,7 @@ export function createSrcBackup(trigger = 'manual') {
 
     return targetDir;
   } catch (err) {
-    console.warn('[backup-helper] ⚠️ Không thể tạo bản sao lưu src/:', err.message);
+    console.warn('[backup-helper] ⚠️ Could not back up src/:', err.message);
     return null;
   }
 }

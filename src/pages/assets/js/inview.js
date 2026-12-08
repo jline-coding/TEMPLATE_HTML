@@ -476,7 +476,7 @@
         window.matchMedia &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-      // Resolve stagger delay (khoảng chờ tuần tự giữa các phần tử / hàng)
+      // Resolve stagger delay (sequential delay between items / rows)
       const staggerDelay =
         this.options.stagger !== undefined
           ? Number(this.options.stagger) || 0
@@ -486,7 +486,7 @@
           ? Number(this.options.delay) || 0
           : 150;
 
-      // Resolve start delay (thời gian chờ ban đầu trước khi kích hoạt)
+      // Resolve start delay (initial wait before activation)
       const initialDelay =
         this.options.startDelay !== undefined
           ? Number(this.options.startDelay) || 0

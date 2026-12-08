@@ -4,6 +4,19 @@
 (function() {
     let WORKBENCH_TOKEN = document.querySelector('meta[name="workbench-token"]')?.getAttribute('content') || '';
 
+    // Text from components, comments and attributes is escaped before it goes into markup.
+    const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+    // className is an SVGAnimatedString on SVG elements; the attribute is always a string.
+    const classOf = (el) => (el && el.getAttribute && el.getAttribute('class')) || '';
+    // Plain text of a title that may hold bilingual <span class="lang-…"> markup.
+    function plainTitle(titleHtml) {
+        const box = document.createElement('div');
+        box.innerHTML = titleHtml;
+        const vi = box.querySelector('.lang-vi');
+        return (vi ? vi.textContent : box.textContent).trim();
+    }
+
     /**
      * Bilingual System (Vietnamese Default & Japanese)
      */
@@ -24,11 +37,9 @@
         } catch (_) {}
 
         document.querySelectorAll('[data-lang-btn]').forEach(btn => {
-            if (btn.getAttribute('data-lang-btn') === safeLang) {
-                btn.classList.add('is-active');
-            } else {
-                btn.classList.remove('is-active');
-            }
+            const active = btn.getAttribute('data-lang-btn') === safeLang;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', String(active));
         });
 
         const filterInput = document.getElementById('cs-filter-input');
@@ -119,31 +130,39 @@
         }
     };
 
-    // Category Filter
+    // Category tabs and the search box filter together, so one never undoes the other.
+    const filterState = { cat: 'all', query: '' };
+
+    function applyFilters() {
+        const { cat, query } = filterState;
+        document.querySelectorAll('.cs-section').forEach(sec => {
+            let matchingCards = 0;
+            sec.querySelectorAll('.cs-card').forEach(card => {
+                const match = !query || (card.getAttribute('data-search') || '').includes(query);
+                card.classList.toggle('is-filter-hidden', !match);
+                if (match) matchingCards++;
+            });
+            const inCategory = cat === 'all' || sec.getAttribute('data-cat') === cat;
+            const visible = inCategory && (!query || matchingCards > 0);
+            sec.classList.toggle('is-filter-hidden', !visible);
+            const name = sec.getAttribute('data-name');
+            const navItem = name ? document.querySelector(`[data-nav-item="${CSS.escape(name)}"]`) : null;
+            if (navItem) navItem.classList.toggle('is-filter-hidden', !visible);
+        });
+        document.querySelectorAll('.cs-nav__group').forEach(group => {
+            const inCategory = cat === 'all' || group.getAttribute('data-nav-group') === cat;
+            const hasItems = !!group.querySelector('[data-nav-item]:not(.is-filter-hidden)');
+            group.classList.toggle('is-filter-hidden', !inCategory || (!!query && !hasItems));
+        });
+    }
+
     window.filterCategory = function(cat, btn) {
-        document.querySelectorAll('.cs-cat-tab').forEach(b => b.classList.remove('is-active'));
-        if (btn) btn.classList.add('is-active');
-
-        const sections = document.querySelectorAll('.cs-section');
-        const navGroups = document.querySelectorAll('.cs-nav__group');
-
-        sections.forEach(sec => {
-            const secCat = sec.getAttribute('data-cat');
-            if (cat === 'all' || secCat === cat) {
-                sec.style.display = '';
-            } else {
-                sec.style.display = 'none';
-            }
+        document.querySelectorAll('.cs-cat-tab').forEach(b => {
+            b.classList.toggle('is-active', b === btn);
+            b.setAttribute('aria-pressed', String(b === btn));
         });
-
-        navGroups.forEach(grp => {
-            const grpCat = grp.getAttribute('data-nav-group');
-            if (cat === 'all' || grpCat === cat) {
-                grp.style.display = '';
-            } else {
-                grp.style.display = 'none';
-            }
-        });
+        filterState.cat = cat || 'all';
+        applyFilters();
     };
 
     // ─────────────────────────────────────────────────────────────
@@ -153,9 +172,11 @@
     // JAVASCRIPT TARGET FILE MODAL ENGINE
     // ─────────────────────────────────────────────────────────────
     let currentJsConfirmCallback = null;
+    let focusBeforeModal = null;
 
     window.openJsModal = async function(compName, compTitle, onConfirm) {
         currentJsConfirmCallback = onConfirm;
+        focusBeforeModal = document.activeElement;
         const modal = document.getElementById('cs-js-modal');
         const compLabel = document.getElementById('cs-js-modal-comp-name');
         const listContainer = document.getElementById('cs-js-file-list');
@@ -211,12 +232,18 @@
             customInput.value = '';
             customInput.disabled = true;
         }
+
+        // Move focus into the dialog so keyboard users start on the selected option.
+        const firstChoice = modal.querySelector('input[name="cs-target-js"]:checked') || modal.querySelector('input[name="cs-target-js"]');
+        if (firstChoice) firstChoice.focus();
     };
 
     window.closeJsModal = function() {
         const modal = document.getElementById('cs-js-modal');
         if (modal) modal.style.display = 'none';
         currentJsConfirmCallback = null;
+        if (focusBeforeModal && typeof focusBeforeModal.focus === 'function') focusBeforeModal.focus();
+        focusBeforeModal = null;
     };
 
     window.selectJsOption = function(el, val) {
@@ -848,7 +875,7 @@
         const extractedBlocks = [];
 
         for (const baseBlockName of uniqueBases) {
-            const regex = new RegExp('(?:^|\\n)([ \\t]*\\.' + baseBlockName.replace(/[-\\/\\\\^$*+?.()|[\\]{}]/g, '\\$&') + '(?![a-zA-Z0-9_-])[^{]*\\{)', 'm');
+            const regex = new RegExp('(?:^|\\n)([ \\t]*\\.' + baseBlockName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&') + '(?![a-zA-Z0-9_-])[^{]*\\{)', 'm');
             const m = fullScss.match(regex);
             if (!m) continue;
 
@@ -959,13 +986,138 @@
         return matches ? jsText.trim() : '';
     }
 
+    // ================== ISOLATED PREVIEW FRAMES ==================
+    // Each card renders its component in its own iframe with the site's fonts, styles and scripts
+    // (#cs-frame-head). Site CSS and component JS never touch the Workbench UI, the UI never
+    // styles a component, and one component's script cannot break another preview.
+
+    const frameHeadTemplate = document.getElementById('cs-frame-head');
+    const FRAME_HEAD = frameHeadTemplate ? frameHeadTemplate.innerHTML : '';
+    const FRAME_LANG = (frameHeadTemplate && frameHeadTemplate.getAttribute('data-lang')) || 'ja';
+    const FRAME_BASE_URL = new URL('./', window.location.href).href;
+    // Site variables the Workbench UI uses for its accents (catalog.css falls back without them).
+    const THEME_VARS = ['--primary', '--base', '--black', '--gray', '--red', '--white'];
+    let themeVarsSynced = false;
+
+    // Preview canvas inside every frame. Positioned or hidden component roots are brought into view.
+    const FRAME_BASE_STYLE = [
+        'html.cs-frame-root,body.cs-frame{height:auto!important;min-height:0!important;background:transparent!important}',
+        'body.cs-frame{margin:0!important;padding:32px 24px!important;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;overflow-x:auto;overflow-y:hidden}',
+        'body.cs-frame--left{justify-content:flex-start}',
+        'body.cs-frame>*{max-width:100%}',
+        // Applied once the roots are classified (cs-frame--ready), so classification reads the authored styles.
+        'body.cs-frame--ready>*:not(.cs-is-floating){position:relative!important;left:0!important;top:0!important}',
+        'body.cs-frame--ready>:is(header,footer,nav,aside,main,section,form,.c-header,.c-footer,.cs-is-fixed){position:relative!important;inset:auto!important;width:100%!important}',
+        'body.cs-frame--ready>.cs-is-floating{position:relative!important;inset:auto!important;margin:0 auto!important}',
+        'body.cs-frame--ready>.cs-is-offscreen{transform:none!important;opacity:1!important;visibility:visible!important;pointer-events:auto!important}',
+        'body.cs-frame--ready>.cs-is-hidden-mobile{display:block!important;margin:0 auto!important}',
+    ].join('\n');
+
+    function frameDocument(markup, isLeft) {
+        return '<!DOCTYPE html><html lang="' + escapeHtml(FRAME_LANG) + '" class="cs-frame-root"><head>' +
+            '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+            '<base href="' + escapeHtml(FRAME_BASE_URL) + '">' +
+            '<style>' + FRAME_BASE_STYLE + '</style>' + FRAME_HEAD +
+            '</head><body class="cs-frame' + (isLeft ? ' cs-frame--left' : '') + '">' + markup + '</body></html>';
+    }
+
+    // Read every layout value first, then add classes: interleaving reads and writes would force
+    // a synchronous layout for each element.
+    function normalizeFrameContent(doc) {
+        const win = doc.defaultView;
+        const info = Array.from(doc.body.children).map(el => {
+            const hint = el.getAttribute('data-preview');
+            if (hint === 'fixed' || hint === 'floating') return { el, hint };
+            const computed = win.getComputedStyle(el);
+            return {
+                el,
+                position: computed.position,
+                display: computed.display,
+                opacity: computed.opacity,
+                visibility: computed.visibility,
+                transform: computed.transform,
+                borderRadius: computed.borderRadius,
+                right: computed.right,
+                left: computed.left,
+                width: el.offsetWidth
+            };
+        });
+        info.forEach(item => {
+            const el = item.el;
+            if (item.hint) {
+                el.classList.add(item.hint === 'fixed' ? 'cs-is-fixed' : 'cs-is-floating');
+                return;
+            }
+            // Fixed or sticky elements stay in the card: small widgets float, bars take the full width.
+            if (item.position === 'fixed' || item.position === 'sticky') {
+                const isSmallWidget = ['A', 'BUTTON', 'SPAN', 'DIV'].includes(el.tagName) &&
+                    (item.width <= 140 || item.borderRadius !== '0px' || (item.right !== 'auto' && item.left === 'auto'));
+                el.classList.add(isSmallWidget ? 'cs-is-floating' : 'cs-is-fixed');
+            }
+            // Elements hidden at this width (e.g. SP-only) are shown anyway.
+            if (item.display === 'none') el.classList.add('cs-is-hidden-mobile');
+            // Elements waiting off screen or transparent (e.g. back-to-top, reveal on scroll).
+            if (item.opacity === '0' || item.visibility === 'hidden') {
+                el.classList.add('cs-is-offscreen');
+            } else if (item.transform && item.transform.includes('matrix')) {
+                const m = item.transform.match(/matrix.*\((.+)\)/);
+                const ty = m ? parseFloat(m[1].split(', ')[5]) : 0;
+                if (Math.abs(ty) > 30) el.classList.add('cs-is-offscreen');
+            }
+        });
+        doc.body.classList.add('cs-frame--ready');
+    }
+
+    function fitFrame(frame) {
+        const doc = frame.contentDocument;
+        // A frame inside a hidden card has no width; measuring it then would give a wrong height.
+        if (!doc || !doc.body || !frame.offsetWidth) return;
+        const height = Math.ceil(Math.max(doc.body.getBoundingClientRect().height, doc.body.scrollHeight));
+        if (height && Math.abs(frame.offsetHeight - height) > 1) frame.style.height = height + 'px';
+    }
+
+    function syncThemeVars(doc) {
+        if (themeVarsSynced) return;
+        const computed = doc.defaultView.getComputedStyle(doc.documentElement);
+        THEME_VARS.forEach(name => {
+            const value = computed.getPropertyValue(name).trim();
+            if (value) document.documentElement.style.setProperty(name, value);
+        });
+        themeVarsSynced = true;
+    }
+
+    function createPreviewFrame(markup, isLeft, label) {
+        const frame = document.createElement('iframe');
+        frame.className = 'cs-card__frame';
+        frame.title = label || 'Component preview';
+        frame.loading = 'lazy';
+        frame.srcdoc = frameDocument(markup, isLeft);
+        frame.addEventListener('load', () => {
+            const doc = frame.contentDocument;
+            if (!doc || !doc.body) return;
+            try {
+                normalizeFrameContent(doc);
+            } catch (err) {
+                doc.body.classList.add('cs-frame--ready');
+                console.error('[workbench] Could not normalize preview', label, err);
+            }
+            syncThemeVars(doc);
+            fitFrame(frame);
+            // Fonts, images and component scripts change the size after load; so does the card width.
+            if (doc.defaultView.ResizeObserver) {
+                new doc.defaultView.ResizeObserver(() => fitFrame(frame)).observe(doc.body);
+            }
+        });
+        return frame;
+    }
+
     function buildCard(el, title, fullClass, scssText, jsText, compName, isInline = false, isLeft = false, cardIndex = undefined, commentTitle = '', totalCards = 1) {
         let snippetEl = el;
         let effectiveClass = fullClass;
 
         if (el.classList && el.classList.contains('l-container') && el.firstElementChild) {
             snippetEl = el.firstElementChild;
-            effectiveClass = snippetEl.className || fullClass;
+            effectiveClass = classOf(snippetEl) || fullClass;
         }
 
         effectiveClass = (effectiveClass || '').trim().replace(/\s+/g, ' ');
@@ -1004,10 +1156,13 @@
         const classTokens = effectiveClass.split(/\s+/).filter(Boolean);
         const badgesHtml = classTokens.map(c => {
             const cleanC = c.replace(/^\./, '');
-            return `<span class="cs-card__class-tag" title="Click để copy .${cleanC} / クリックして .${cleanC} をコピー" onclick="event.stopPropagation(); copyRaw('${cleanC}', '${t(`Đã copy class: .${cleanC}`, `クラスをコピーしました: .${cleanC}`)}')">.${cleanC}</span>`;
+            return `<span class="cs-card__class-tag" role="button" tabindex="0" title="Click để copy .${cleanC} / クリックして .${cleanC} をコピー" onclick="event.stopPropagation(); copyRaw('${cleanC}', '${t(`Đã copy class: .${cleanC}`, `クラスをコピーしました: .${cleanC}`)}')">.${cleanC}</span>`;
         }).join(' ');
 
-        const escapedCommentAttr = (commentTitle || '').replace(/"/g, '&quot;');
+        const titleText = escapeHtml(plainTitle(title));
+        const compAttr = escapeHtml(compName);
+        const classAttr = escapeHtml(effectiveClass);
+        const commentAttr = escapeHtml(commentTitle || '');
 
         card.innerHTML = `
             <div class="cs-card__toolbar">
@@ -1015,7 +1170,7 @@
                     <span class="cs-card__title">${title}</span>
                 </div>
                 <div class="cs-card__actions">
-                    <button type="button" class="cs-btn-action cs-btn-action--import" onclick="importCardVariant(this)" data-comp="${compName}" data-class="${effectiveClass}" data-title="${title}" title="Chỉ import riêng component này vào site / このコンポーネントのみサイトへ導入">
+                    <button type="button" class="cs-btn-action cs-btn-action--import" onclick="importCardVariant(this)" data-comp="${compAttr}" data-class="${classAttr}" data-title="${titleText}" title="Chỉ import riêng component này vào site / このコンポーネントのみサイトへ導入">
                         <span class="lang-vi">🚀 Import vào Site</span>
                         <span class="lang-ja">🚀 サイトへ導入</span>
                     </button>
@@ -1029,7 +1184,7 @@
                         <span class="lang-vi">Xem Code</span>
                         <span class="lang-ja">コード表示</span>
                     </button>
-                    <button type="button" class="cs-btn-action cs-btn-action--delete" onclick="deleteCardVariant(this)" data-comp="${compName}" data-class="${effectiveClass}" data-title="${title}" data-card-index="${cardIndex !== undefined ? cardIndex : ''}" data-comment="${escapedCommentAttr}" title="Xóa riêng component '${title}' khỏi Workbench / このコンポーネントをWorkbenchから削除">
+                    <button type="button" class="cs-btn-action cs-btn-action--delete" onclick="deleteCardVariant(this)" data-comp="${compAttr}" data-class="${classAttr}" data-title="${titleText}" data-card-index="${cardIndex !== undefined ? cardIndex : ''}" data-comment="${commentAttr}" title="Xóa riêng component '${titleText}' khỏi Workbench / このコンポーネントをWorkbenchから削除">
                         <span class="lang-vi">🗑 Xóa</span>
                         <span class="lang-ja">🗑 削除</span>
                     </button>
@@ -1059,7 +1214,8 @@
             </div>
         `;
 
-        card.querySelector('.cs-card__preview').appendChild(el);
+        el.querySelectorAll('img[src^="./assets/"]').forEach(img => img.setAttribute('src', '.' + img.getAttribute('src')));
+        card.querySelector('.cs-card__preview').appendChild(createPreviewFrame(el.outerHTML, isLeft, plainTitle(title)));
         return card;
     }
 
@@ -1115,7 +1271,7 @@
         function processNode(node, currentWrapper = null) {
             if (!node || node.nodeType !== 1) return;
 
-            const classStr = node.className || '';
+            const classStr = classOf(node);
             let wrapper = currentWrapper;
 
             if (typeof classStr === 'string' && classStr.includes('p-component__')) {
@@ -1134,7 +1290,7 @@
                 snippetTarget = node.firstElementChild;
             }
 
-            const targetClasses = (snippetTarget.className || '').split(/\s+/).filter(Boolean);
+            const targetClasses = classOf(snippetTarget).split(/\s+/).filter(Boolean);
             const matchedClass = targetClasses.find(c => /^[clpmo]-/.test(c) && !c.startsWith('c-inview') && !c.startsWith('js-inview')) ||
                                  targetClasses.find(c => !c.startsWith('is-') && !c.startsWith('js-') && c !== 'active' && !c.startsWith('p-component__') && !c.startsWith('c-inview') && !c.startsWith('js-inview')) ||
                                  targetClasses.find(c => !c.startsWith('c-inview') && !c.startsWith('js-inview')) ||
@@ -1169,12 +1325,12 @@
             const inner = el.querySelector('[class*="c-"], [class*="l-"], [class*="p-"]') || el;
             const cls = Array.from(inner.classList || []).find(c => /^[clpmo]-/.test(c)) || inner.tagName.toLowerCase() || 'component';
             const isInline = el.classList.contains('p-component__item--inline-block') || 
-                            (typeof el.className === 'string' && el.className.includes('inline-block'));
+                            classOf(el).includes('inline-block');
             items.push({
                 domElement: el,
                 snippetElement: inner,
                 tagClass: cls,
-                fullClass: inner.className || '',
+                fullClass: classOf(inner),
                 commentTitle: getPrecedingComment(el),
                 isInline: isInline,
                 wrapperNode: el
@@ -1188,6 +1344,7 @@
         const sections = document.querySelectorAll('.cs-section');
 
         sections.forEach(sec => {
+          try {
             const title = sec.getAttribute('data-title') || '';
             const file = sec.getAttribute('data-file') || '';
             const compName = sec.getAttribute('data-name') || '';
@@ -1205,9 +1362,9 @@
             header.className = 'cs-section__header';
             header.innerHTML = `
                 <div class="cs-section__header-left">
-                    <span class="cs-badge-cat cs-badge-cat--${category}">${category}</span>
-                    <h2 class="cs-section__title">${title}</h2>
-                    <span class="cs-section__file">📁 ${file}</span>
+                    <span class="cs-badge-cat cs-badge-cat--${escapeHtml(category)}">${escapeHtml(category)}</span>
+                    <h2 class="cs-section__title">${escapeHtml(title)}</h2>
+                    <span class="cs-section__file">📁 ${escapeHtml(file)}</span>
                 </div>
             `;
 
@@ -1217,7 +1374,7 @@
             const items = extractComponentItems(raw);
 
             items.forEach((item, itemIdx) => {
-                const cardTitle = item.commentTitle || formatComponentTitle(item.tagClass);
+                const cardTitle = item.commentTitle ? escapeHtml(item.commentTitle) : formatComponentTitle(item.tagClass);
                 const isLeft = item.tagClass.includes('title') || item.tagClass.includes('text') || item.tagClass.includes('bread') || item.tagClass.includes('ttl') || item.tagClass.includes('txt') || item.tagClass.includes('tbl') || ['H1','H2','H3','H4','H5','H6','P','TABLE','UL','OL'].includes(item.snippetElement.tagName);
                 const card = buildCard(item.domElement, cardTitle, item.fullClass, scssText, jsText, compName, item.isInline, isLeft, itemIdx, item.commentTitle, items.length);
                 cardsContainer.appendChild(card);
@@ -1227,68 +1384,17 @@
             sec.appendChild(header);
             sec.appendChild(cardsContainer);
 
-            // Normalize relative preview asset paths (e.g. ./assets/... -> ../assets/...)
-            cardsContainer.querySelectorAll('.cs-card__preview img').forEach(img => {
-                const rawSrc = img.getAttribute('src');
-                if (rawSrc && rawSrc.startsWith('./assets/')) {
-                    img.src = '../' + rawSrc.slice(2);
-                }
-            });
-
-            // Agnostic Dynamic Normalization for Sandbox Previews (100% generic CSS property inspection)
-            cardsContainer.querySelectorAll('.cs-card__preview > *').forEach(el => {
-                const hint = el.getAttribute('data-preview');
-                if (hint === 'fixed') {
-                    el.classList.add('cs-is-fixed');
-                    return;
-                }
-                if (hint === 'floating') {
-                    el.classList.add('cs-is-floating');
-                    return;
-                }
-
-                const computed = window.getComputedStyle(el);
-
-                // 1. Fixed or Sticky elements: keep inside card preview
-                if (computed.position === 'fixed' || computed.position === 'sticky') {
-                    const isSmallWidget = ['A', 'BUTTON', 'SPAN', 'DIV'].includes(el.tagName) && 
-                                          (el.offsetWidth <= 140 || computed.borderRadius !== '0px' || (computed.right !== 'auto' && computed.left === 'auto'));
-                    if (isSmallWidget) {
-                        el.classList.add('cs-is-floating');
-                    } else {
-                        el.classList.add('cs-is-fixed');
-                    }
-                }
-
-                // 2. Mobile-only elements (display: none on desktop)
-                if (computed.display === 'none') {
-                    el.classList.add('cs-is-hidden-mobile');
-                }
-
-                // 3. Offscreen translation / opacity 0 (e.g. scroll-to-top or reveal)
-                if (computed.opacity === '0' || computed.visibility === 'hidden' || (computed.transform && computed.transform !== 'none' && computed.transform.includes('matrix'))) {
-                    try {
-                        const m = computed.transform.match(/matrix.*\((.+)\)/);
-                        if (m) {
-                            const parts = m[1].split(', ');
-                            const ty = parseFloat(parts[5]);
-                            if (Math.abs(ty) > 30) {
-                                el.classList.add('cs-is-offscreen');
-                            }
-                        }
-                    } catch (e) {}
-                    if (computed.opacity === '0' || computed.visibility === 'hidden') {
-                        el.classList.add('cs-is-offscreen');
-                    }
-                }
-            });
+            // Each preview frame classifies its own component roots once it has loaded (createPreviewFrame).
+          } catch (err) {
+            console.error('[workbench] Could not build preview for', sec.getAttribute('data-name'), err);
+          }
         });
 
         refreshInstalledCounter();
         syncRegistryState();
 
-        // components.js initializes interactive modules once, after this deferred
-        // script has built the preview cards. Raw JS textareas are for copying only.
+        // Component scripts (./js/*.js) run inside each preview frame (#cs-frame-head), never on
+        // this page. Raw JS textareas are for copying only.
 
         // Direct hash navigation inside Workbench
         if (window.location.hash) {
@@ -1317,49 +1423,43 @@
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
-            transformSections();
             initLanguageSwitcher();
+            transformSections();
         });
     } else {
-        transformSections();
         initLanguageSwitcher();
+        transformSections();
     }
 
     // Live search filter
     const searchInput = document.getElementById('cs-filter-input');
     if (searchInput) {
         searchInput.addEventListener('input', function(e) {
-            const query = e.target.value.toLowerCase().trim();
-            const cards = document.querySelectorAll('.cs-card');
-            const sections = document.querySelectorAll('.cs-section');
-
-            cards.forEach(card => {
-                const searchData = card.getAttribute('data-search') || '';
-                if (!query || searchData.includes(query)) {
-                    card.style.display = '';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
-
-            sections.forEach(sec => {
-                const compName = sec.getAttribute('data-name');
-                const visibleCards = sec.querySelectorAll('.cs-card:not([style*="display: none"])');
-                const isVisible = (visibleCards.length > 0 || !query);
-                sec.style.display = isVisible ? '' : 'none';
-
-                if (compName) {
-                    const navItem = document.querySelector(`[data-nav-item="${compName}"]`);
-                    if (navItem) navItem.style.display = isVisible ? '' : 'none';
-                }
-            });
-
-            document.querySelectorAll('.cs-nav__group').forEach(group => {
-                const visibleItems = group.querySelectorAll('li:not([style*="display: none"])');
-                group.style.display = (visibleItems.length > 0 || !query) ? '' : 'none';
-            });
+            filterState.query = e.target.value.toLowerCase().trim();
+            applyFilters();
         });
     }
+
+    // Keyboard access: class tags act as buttons; Escape closes the JS target dialog.
+    document.addEventListener('keydown', function(e) {
+        const tag = e.target.closest && e.target.closest('.cs-card__class-tag');
+        if (tag && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            tag.click();
+            return;
+        }
+        const modal = document.getElementById('cs-js-modal');
+        if (e.key === 'Escape' && modal && modal.style.display !== 'none') {
+            closeJsModal();
+        }
+    });
+
+    // Arrow keys change the radio without a click; keep the options and custom input in step.
+    document.addEventListener('change', function(e) {
+        if (e.target && e.target.name === 'cs-target-js') {
+            selectJsOption(e.target.closest('.cs-js-option'), e.target.value);
+        }
+    });
 
     // Back to Top Controller
     window.scrollToTop = function() {

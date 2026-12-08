@@ -1,20 +1,20 @@
 # ==============================================================================
 # Git Attributes for template_jline_html
-# Thiết lập toàn diện cho mọi kịch bản phát triển trong tương lai
+# Repository-wide settings for line endings, merges and binary files
 # ==============================================================================
 
 # ──────────────────────────────────────────────────────────────────────────────
-# 1. CHIẾN LƯỢC MERGE ĐỘC LẬP CHO THƯ MỤC PUBLIC
-# Khi có conflict trong public/, Git tự động ưu tiên bản nhánh hiện tại (ours)
-# và không bao giờ chèn conflict markers (<<<<<<< HEAD) làm hỏng file HTML/CSS/JS.
-# Thư mục public sẽ được tự động rebuild chính xác 100% từ mã nguồn src/ đã merge.
-# (src/ và các thư mục khác vẫn giữ nguyên cơ chế mặc định, an toàn 100%)
+# 1. MERGE STRATEGY FOR THE PUBLIC FOLDER
+# On a conflict in public/, Git keeps the current branch version (ours)
+# and never writes conflict markers (<<<<<<< HEAD) into HTML/CSS/JS files.
+# public/ is then rebuilt from the merged src/ by the pre-commit build.
+# (src/ and every other folder keep Git's default merge behaviour.)
 # ──────────────────────────────────────────────────────────────────────────────
 public/** merge=ours
 
 # ──────────────────────────────────────────────────────────────────────────────
-# 2. QUY CHUẨN XUỐNG DÒNG (LINE ENDINGS: LF)
-# Tránh diff ảo giữa Windows và macOS/Linux, chống lỗi 500 trên server Apache Linux
+# 2. LINE ENDINGS (LF)
+# Avoids whitespace-only diffs between Windows and macOS/Linux and 500 errors on Linux Apache servers
 # ──────────────────────────────────────────────────────────────────────────────
 * text=auto eol=lf
 
@@ -31,7 +31,7 @@ public/** merge=ours
 *.ejs text eol=lf
 *.svg text eol=lf
 
-# Tài liệu & Cấu hình
+# Documents and configuration
 *.md text eol=lf
 *.txt text eol=lf
 *.yml text eol=lf
@@ -42,23 +42,24 @@ public/** merge=ours
 .env text eol=lf
 .env.* text eol=lf
 
-# Apache & Server Config (Bắt buộc LF để server Linux không bị lỗi 500)
+# Apache and server config (LF is required, otherwise Linux servers return 500)
 .htaccess text eol=lf
 .htaccess.* text eol=lf
 .htpasswd text eol=lf
 
-# Mailformpro (Perl / CGI / Templates của Nhật - Bắt buộc LF)
+# Mailform Pro (Perl / CGI / templates - LF is required)
 *.cgi text eol=lf
 *.pl text eol=lf
 *.pm text eol=lf
 *.tpl text eol=lf
 *.ini text eol=lf
+*.sh text eol=lf
 
 # ──────────────────────────────────────────────────────────────────────────────
-# 3. ĐỊNH DẠNG NHỊ PHÂN (BINARY)
-# Đảm bảo Git không bao giờ cố thay đổi nội dung file binary
+# 3. BINARY FILES
+# Git never converts the content of binary files
 # ──────────────────────────────────────────────────────────────────────────────
-# Ảnh & Icon
+# Images and icons
 *.png binary
 *.jpg binary
 *.jpeg binary
@@ -69,7 +70,7 @@ public/** merge=ours
 *.bmp binary
 *.tiff binary
 
-# Media (Âm thanh / Video)
+# Media (audio / video)
 *.mp3 binary
 *.ogg binary
 *.wav binary
@@ -77,14 +78,14 @@ public/** merge=ours
 *.webm binary
 *.mov binary
 
-# Font chữ
+# Fonts
 *.woff binary
 *.woff2 binary
 *.ttf binary
 *.eot binary
 *.otf binary
 
-# Tài liệu nén & Bàn giao
+# Archives and handoff documents
 *.pdf binary
 *.zip binary
 *.tar.gz binary

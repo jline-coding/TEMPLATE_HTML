@@ -29,7 +29,12 @@ export const WORKBENCH_COMPONENTS_DIR = resolve(WORKBENCH_DIR, 'components');
 export const WORKBENCH_SCSS_DIR = resolve(WORKBENCH_DIR, 'scss/component');
 export const WORKBENCH_LAYOUT_DIR = resolve(WORKBENCH_DIR, 'scss/layout');
 export const WORKBENCH_JS_DIR = resolve(WORKBENCH_DIR, 'js');
-export const WORKBENCH_OUT_DIR = resolve(DIST, '__workbench');
+// Tests set WORKBENCH_OUT_DIR to a disposable folder inside the project so they never
+// touch the Workbench served by a running dev server. Unset, the output stays public/__workbench.
+export const WORKBENCH_OUT_DIR = process.env.WORKBENCH_OUT_DIR
+  ? resolve(ROOT, process.env.WORKBENCH_OUT_DIR)
+  : resolve(DIST, '__workbench');
+if (process.env.WORKBENCH_OUT_DIR) assertSafeOutputDir(WORKBENCH_OUT_DIR, ROOT);
 
 export const CLIENT_COMPONENTS_DIR = resolve(SRC, 'components');
 export const CLIENT_SCSS_DIR = resolve(SRC, 'pages/assets/scss/component');
@@ -128,10 +133,10 @@ if (isRenew) {
 
 (function validateConfig() {
   if (isRenew && USE_PHP_INCLUDE) {
-    console.warn('⚠️ [config] MODE=renew → USE_PHP_INCLUDE=true bị bỏ qua (renew không dùng EJS pipeline)');
+    console.warn('⚠️ [config] MODE=renew → USE_PHP_INCLUDE=true is ignored (renew does not use the EJS pipeline)');
   }
   if (OUTPUT_EXT === '.html' && USE_PHP_INCLUDE && !isRenew) {
-    console.warn('⚠️ [config] OUTPUT_EXT=html + USE_PHP_INCLUDE=true → PHP include bị bỏ qua (chỉ hoạt động khi OUTPUT_EXT=php)');
+    console.warn('⚠️ [config] OUTPUT_EXT=html + USE_PHP_INCLUDE=true → PHP include is ignored (it only works when OUTPUT_EXT=php)');
   }
 })();
 

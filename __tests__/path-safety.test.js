@@ -14,7 +14,7 @@ import { appendJsToTargetFile } from '../scripts/tools/component-service.js';
 import { readFileSync } from 'fs';
 
 describe('P0 Path Safety & Confinement Guards', () => {
-  const dummyRoot = resolve(PROJECT_ROOT, 'test-sandbox-root');
+  const dummyRoot = resolve(PROJECT_ROOT, `test-sandbox-root-${process.pid}-${Date.now().toString(36)}`);
 
   beforeEach(() => {
     if (!existsSync(dummyRoot)) {
@@ -114,14 +114,14 @@ describe('P0 Path Safety & Confinement Guards', () => {
       expect(isPathInside('../../../something.js', allowedBase)).toBe(false);
       expect(isPathInside('sub/../../outside.js', allowedBase)).toBe(false);
 
-      expect(() => resolveSafePath(allowedBase, '../../package.json', 'targetJsFile')).toThrow(/Path Traversal bị chặn/i);
-      expect(() => resolveSafePath(allowedBase, '../../../something.js', 'targetJsFile')).toThrow(/Path Traversal bị chặn/i);
+      expect(() => resolveSafePath(allowedBase, '../../package.json', 'targetJsFile')).toThrow(/Path Traversal blocked/i);
+      expect(() => resolveSafePath(allowedBase, '../../../something.js', 'targetJsFile')).toThrow(/Path Traversal blocked/i);
     });
 
     it('blocks absolute paths pointing outside allowed directory', () => {
       const outsideAbs = resolve(PROJECT_ROOT, 'package.json');
       expect(isPathInside(outsideAbs, allowedBase)).toBe(false);
-      expect(() => resolveSafePath(allowedBase, outsideAbs, 'targetJsFile')).toThrow(/Path Traversal bị chặn/i);
+      expect(() => resolveSafePath(allowedBase, outsideAbs, 'targetJsFile')).toThrow(/Path Traversal blocked/i);
     });
 
     it('blocks poison null bytes in paths', () => {

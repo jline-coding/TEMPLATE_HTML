@@ -171,7 +171,7 @@ async function startWatch() {
 
   const chosenPort = await findFreePort(DEFAULT_PORT);
   if (chosenPort !== DEFAULT_PORT) {
-    console.log(`[server] ⚠️  Port ${DEFAULT_PORT} đang sử dụng → chuyển sang ${chosenPort}`);
+    console.log(`[server] ⚠️  Port ${DEFAULT_PORT} is in use → switching to ${chosenPort}`);
   }
 
   const isExternalAllowed = process.argv.includes('--external') || process.argv.includes('--lan');
@@ -192,11 +192,13 @@ async function startWatch() {
     bsOptions.startPath = '/' + PAGE_OUT_PREFIXES[0];
   }
   const needsProxy = OUTPUT_EXT === '.php';
+  // Load the API once; `npm run dev:tools` restarts the process when scripts/tools change.
+  let apiHandler = null;
   const apiMw = async function (req, res, next) {
     if (!req.url.startsWith('/__api/')) return next();
     try {
-      const { createApiMiddleware } = await import(`./tools/api-middleware.js?t=${Date.now()}`);
-      return createApiMiddleware()(req, res, next);
+      if (!apiHandler) apiHandler = (await import('./tools/api-middleware.js')).createApiMiddleware();
+      return apiHandler(req, res, next);
     } catch (e) {
       console.error('[server] API Middleware Error:', e.message);
       next();
@@ -217,11 +219,11 @@ async function startWatch() {
     console.log(`[server] Proxy → http://${proxyHost} (Workbench API middleware active)`);
   } else if (PROXY_URL && !needsProxy) {
     bsOptions.server = { baseDir: DIST, middleware: middlewares };
-    console.log(`[server] Static server (PROXY_URL bỏ qua — output: ${OUTPUT_EXT})`);
+    console.log(`[server] Static server (PROXY_URL ignored — output: ${OUTPUT_EXT})`);
   } else {
     bsOptions.server = { baseDir: DIST, middleware: middlewares };
     if (OUTPUT_EXT === '.php') {
-      console.log(`[server] ⚠️  Static (thiếu PROXY_URL — .php hiển thị như HTML)`);
+      console.log(`[server] ⚠️  Static (no PROXY_URL — .php is served as HTML)`);
     } else {
       console.log(`[server] Static server with Workbench API middleware active`);
     }
@@ -258,7 +260,12 @@ async function startWatch() {
           pendingAdded.clear();
           pendingUnlinked.clear();
           
-          await routeEvents(changed, added, unlinked);
+          try {
+            await routeEvents(changed, added, unlinked);
+          } catch (e) {
+            // Keep the dev server alive; the next save retries the build.
+            console.error('[watch] Build error:', e.message);
+          }
         }, wait);
       }
     };

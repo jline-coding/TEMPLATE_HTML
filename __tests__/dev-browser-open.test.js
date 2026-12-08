@@ -24,7 +24,7 @@ afterEach(() => {
 describe('dev server browser auto-open guard', () => {
   it('keeps npm run dev free of node --watch-path auto-restarts', () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'));
-    expect(pkg.scripts.dev).toBe('node scripts/build.js --watch');
+    expect(pkg.scripts.dev).toMatch(/\bscripts\/build\.js\b.*--watch\b/);
     expect(pkg.scripts.dev).not.toContain('--watch-path');
   });
 

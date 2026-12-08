@@ -25,7 +25,7 @@ import {
 import { safeRmDirSync, PROJECT_ROOT } from '../scripts/tools/safety.js';
 
 describe('Dual-Environment End-to-End Round-Trip (Site ⇄ Workbench)', () => {
-  const sandboxDir = resolve(PROJECT_ROOT, 'test-sandbox-dual-e2e');
+  const sandboxDir = resolve(PROJECT_ROOT, `test-sandbox-dual-e2e-${process.pid}-${Date.now().toString(36)}`);
   const sandboxPaths = {
     root: sandboxDir,
     wbDir: resolve(sandboxDir, 'workbench'),

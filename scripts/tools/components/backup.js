@@ -4,7 +4,7 @@
  * Creates automatic snapshots before destructive updates/deletions.
  */
 
-import { existsSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'fs';
+import { existsSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { resolve, basename, relative } from 'path';
 import { normalizeName } from './metadata.js';
 import { getDefaultPaths, resolveComponentFiles } from './paths.js';
@@ -41,8 +41,30 @@ export function createSnapshotBackup(compName, reason = 'manual_backup', paths =
     manifest.push({ original: relative(paths.root, safeFile), stored });
   }
   writeFileSync(resolve(targetDir, 'manifest.json'), JSON.stringify({ component: norm, reason, timestamp, files: manifest }, null, 2));
+  pruneSnapshotBackups(paths);
 
   return targetDir;
+}
+
+/**
+ * Keeps the newest snapshots and removes older ones, so workbench/.backup does not grow forever.
+ * Only folders created by createSnapshotBackup (timestamp name + manifest.json) are touched.
+ * @param {Object} [paths=getDefaultPaths()]
+ * @param {number} [keep] Defaults to WORKBENCH_BACKUP_KEEP or 30.
+ * @returns {string[]} Removed folder names
+ */
+export function pruneSnapshotBackups(paths = getDefaultPaths(), keep = Number(process.env.WORKBENCH_BACKUP_KEEP) || 30) {
+  const backupDir = resolve(paths.wbDir, '.backup');
+  if (!existsSync(backupDir) || keep < 1) return [];
+  const snapshots = readdirSync(backupDir, { withFileTypes: true })
+    .filter(e => e.isDirectory() && /^\d{4}-\d{2}-\d{2}T[\d-]+Z_/.test(e.name) && existsSync(resolve(backupDir, e.name, 'manifest.json')))
+    .map(e => e.name)
+    .sort(); // ISO timestamps sort oldest first
+  const removed = snapshots.slice(0, Math.max(0, snapshots.length - keep));
+  for (const name of removed) {
+    rmSync(resolveSafePath(backupDir, name, 'backup prune'), { recursive: true, force: true });
+  }
+  return removed;
 }
 
 /**

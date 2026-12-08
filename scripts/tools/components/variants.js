@@ -441,7 +441,11 @@ export function findMatchingTag(str, startIdx) {
 export function parseEjsComponentCards(html) {
   if (!html) return [];
   const cards = [];
+  // Front matter (title, category) is metadata, never markup: parse only what follows it.
+  const frontMatter = html.match(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
+  const bodyStart = frontMatter ? frontMatter[0].length : 0;
   const pBlockRegex = /<div\b[^>]*class=["'][^"']*p-component__[^"']*["'][^>]*>/g;
+  pBlockRegex.lastIndex = bodyStart;
   let pm;
   const pBlocks = [];
 
@@ -531,7 +535,7 @@ export function parseEjsComponentCards(html) {
       }
     }
   } else {
-    const children = getTopLevelChildren(html, 0);
+    const children = getTopLevelChildren(html.slice(bodyStart), bodyStart);
     for (const child of children) {
       cards.push({
         index: cards.length,

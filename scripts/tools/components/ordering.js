@@ -25,12 +25,12 @@ export const CATEGORY_ORDER = {
  * Layout & Skeleton Semantic Hierarchy
  */
 const LAYOUT_RANKS = [
-  { pattern: /^(?:l-)?(?:container|wrapper|wrap)$/i, rank: 10, label: 'Khung bao ngoài (Container)' },
-  { pattern: /^(?:l-)?(?:grid|grids|col|cols|row|rows)$/i, rank: 20, label: 'Hệ thống lưới (Grids)' },
-  { pattern: /^(?:l-)?(?:flex|flexs)$/i, rank: 30, label: 'Bố cục Flexbox (Flex)' },
-  { pattern: /^(?:l-)?(?:sidebar|side)$/i, rank: 40, label: 'Khung 2 cột (Sidebar)' },
-  { pattern: /^(?:l-)?(?:tbls|table-?layout|tablelayout)$/i, rank: 50, label: 'Bố cục bảng layout (Tables)' },
-  { pattern: /^(?:l-)?(?:section|sections|block|blocks)$/i, rank: 60, label: 'Khối section layout' }
+  { pattern: /^(?:l-)?(?:container|wrapper|wrap)$/i, rank: 10, label: 'Outer wrapper (Container)' },
+  { pattern: /^(?:l-)?(?:grid|grids|col|cols|row|rows)$/i, rank: 20, label: 'Grid system (Grids)' },
+  { pattern: /^(?:l-)?(?:flex|flexs)$/i, rank: 30, label: 'Flexbox layout (Flex)' },
+  { pattern: /^(?:l-)?(?:sidebar|side)$/i, rank: 40, label: 'Two-column frame (Sidebar)' },
+  { pattern: /^(?:l-)?(?:tbls|table-?layout|tablelayout)$/i, rank: 50, label: 'Table layout (Tables)' },
+  { pattern: /^(?:l-)?(?:section|sections|block|blocks)$/i, rank: 60, label: 'Section layout block' }
 ];
 
 /**

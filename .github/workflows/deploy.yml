@@ -4,34 +4,39 @@ name: Deploy To Server
 on:
   push:
     branches:
-      - master    # Deploy production khi push lên main
-      - staging # Deploy lên server test khi push lên staging
-  workflow_dispatch: # Cho phép chạy thủ công từ GitHub UI
+      - master    # Push to master deploys production
+      - staging   # Push to staging deploys the test server
+  workflow_dispatch: # Manual run from the GitHub UI
+    inputs:
+      dry_run:
+        description: 'Dry run: list what would change on the server without writing anything'
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-${{ github.repository }}-${{ github.ref_name }}
-  cancel-in-progress: false # Bắt buộc xếp hàng, không cho 2 người chạy cùng lúc
+  cancel-in-progress: false # Queue deploys; never run two at the same time
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: 📥 Kéo Source Code
+      - name: 📥 Checkout
         uses: actions/checkout@v5
         with:
-          fetch-depth: 1 # Manifest-based: khong can lich su git
+          fetch-depth: 1 # Manifest-based deploy: no git history needed
           lfs: true
 
-      - name: 📑 Đọc cấu hình Deploy
+      - name: 📑 Read deploy configuration
         id: config
         run: |
-          # Phát hiện nhánh → xác định môi trường
+          # Branch -> environment
           BRANCH_NAME=${GITHUB_REF#refs/heads/}
 
-          # 🛡️ Chỉ cho phép deploy từ master hoặc staging
+          # 🛡️ Only master and staging can deploy
           if [ "$BRANCH_NAME" != "master" ] && [ "$BRANCH_NAME" != "staging" ]; then
-            echo "❌ LỖI: Không được deploy từ nhánh [$BRANCH_NAME]!"
-            echo "   Chỉ cho phép: master (production) hoặc staging (test)."
+            echo "❌ ERROR: deploying from branch [$BRANCH_NAME] is not allowed!"
+            echo "   Allowed: master (production) or staging (test)."
             exit 1
           fi
 
@@ -42,71 +47,83 @@ jobs:
           fi
           echo "DEPLOY_BRANCH=$BRANCH_NAME" >> $GITHUB_ENV
           echo "DEPLOY_ENV=$DEPLOY_ENV" >> $GITHUB_ENV
-          echo "📌 Nhánh: $BRANCH_NAME → Môi trường: $DEPLOY_ENV"
+          echo "📌 Branch: $BRANCH_NAME → Environment: $DEPLOY_ENV"
 
-          # Đọc cấu hình chung
+          # Shared settings
           BUILD_CMD=$(jq -r '.build_command // "npm run build"' deploy-config.json)
 
-          # Đọc deploy_method từ môi trường (mặc định: ftp)
+          # deploy_method of the environment (default: ftp)
           DEPLOY_METHOD=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].deploy_method // "ftp"' deploy-config.json)
           echo "DEPLOY_METHOD=$DEPLOY_METHOD" >> $GITHUB_ENV
-          echo "📦 Phương thức: $DEPLOY_METHOD"
+          echo "📦 Method: $DEPLOY_METHOD"
 
-          # Đọc server từ đúng môi trường (chỉ cần khi FTP hoặc Rsync)
+          # Server of the environment (only needed for FTP or SSH)
           SERVER_NAME=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].server // ""' deploy-config.json | tr 'a-z' 'A-Z')
-          echo "🖥️ Server: ${SERVER_NAME:-'(không dùng FTP)'}"
+          echo "🖥️ Server: ${SERVER_NAME:-'(not used)'}"
 
           echo "SERVER_NAME=$SERVER_NAME" >> $GITHUB_ENV
           echo "BUILD_CMD=$BUILD_CMD" >> $GITHUB_ENV
 
-          # 🛡️ Validate BUILD_CMD (chỉ cho phép npm/npx commands)
+          # 🛡️ BUILD_CMD may only run npm/npx
           if ! echo "$BUILD_CMD" | grep -qE '^(npm |npx )'; then
-            echo "❌ LỖI: BUILD_CMD không hợp lệ: '$BUILD_CMD'"
-            echo "   Chỉ cho phép các lệnh bắt đầu bằng 'npm ' hoặc 'npx '."
+            echo "❌ ERROR: invalid BUILD_CMD: '$BUILD_CMD'"
+            echo "   Only commands that start with 'npm ' or 'npx ' are allowed."
             exit 1
           fi
 
-      # ── Chế độ ZIP: Bỏ qua toàn bộ (chỉ cần tạo tag để release) ──
-      - name: ℹ️ Bỏ qua deploy (chế độ ZIP)
+      # ── ZIP mode: no server deploy (create a tag to build a release) ──
+      - name: ℹ️ Skip deploy (ZIP mode)
         if: env.DEPLOY_METHOD == 'zip'
         run: |
           echo "╔══════════════════════════════════════════════════╗"
-          echo "║  📦 Môi trường [${{ env.DEPLOY_ENV }}] đang ở chế độ ZIP  ║"
-          echo "║  → Bỏ qua FTP deploy.                           ║"
-          echo "║  → Tạo tag (vd: git tag v1.0.0) để tạo Release. ║"
+          echo "║  📦 Environment [${{ env.DEPLOY_ENV }}] uses ZIP mode"
+          echo "║  → Server deploy skipped.                        ║"
+          echo "║  → Create a tag (e.g. git tag v1.0.0) to release. ║"
           echo "╚══════════════════════════════════════════════════╝"
 
-      # ── Chế độ FTP: Build + Deploy lên server ──
-      - name: ⚙️ Cài đặt Node.js
+      # ── FTP / SSH: build and deploy ──
+      - name: ⚙️ Set up Node.js
         if: env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh'
         uses: actions/setup-node@v5
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
-      - name: 📦 Cài đặt dependencies dự án (nếu cần build)
+      - name: 📦 Install project dependencies
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
         run: npm ci --include=dev
 
-      - name: 🧪 Chạy Unit Tests
+      - name: 🧪 Run unit tests
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
         run: npm run test
 
-      - name: 🔨 Build dự án
+      - name: 🔨 Build
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
         run: ${{ env.BUILD_CMD }}
 
-      - name: 📦 Cài đặt thư viện deploy
+      - name: 🔎 Check that the committed build output is up to date
+        if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
+        run: |
+          SOURCE_FOLDER=$(jq -r '.source_folder // "public"' deploy-config.json)
+          if [ -n "$(git status --porcelain -- "$SOURCE_FOLDER")" ]; then
+            echo "::warning::$SOURCE_FOLDER/ is out of date - run npm run build and commit. This deploy uses the fresh build, so the server is not affected."
+            git status --short -- "$SOURCE_FOLDER" | head -20
+          else
+            echo "✅ $SOURCE_FOLDER/ matches the source."
+          fi
+
+      - name: 📦 Install deploy libraries
         if: env.DEPLOY_METHOD == 'ftp'
         run: npm install --no-save basic-ftp apache-crypt
 
-      - name: 🚀 Chạy Script Deploy (FTP)
+      - name: 🚀 Deploy (FTP)
         if: env.DEPLOY_METHOD == 'ftp'
         run: node .github/scripts/deploy.cjs
         env:
           GITHUB_REPO: ${{ github.repository }}
           DEPLOY_BRANCH: ${{ env.DEPLOY_BRANCH }}
           DEPLOY_ENV: ${{ env.DEPLOY_ENV }}
+          DEPLOY_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           SSH_HOST: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).host }}
           SSH_USER: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).user }}
           SSH_PASS: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).pass }}
@@ -114,30 +131,33 @@ jobs:
           FTP_DIR: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ftp_dir }}
           FTP_GIT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ftp_git }}
 
-      # ── Chế độ SSH: Triển khai qua SSH rsync ──
-      - name: 🔑 Cài đặt SSH Key cho Deploy
+      # ── SSH: deploy with rsync ──
+      - name: 🔑 Load the SSH deploy key
         if: env.DEPLOY_METHOD == 'ssh'
         uses: webfactory/ssh-agent@v0.10.0
         with:
           ssh-private-key: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).private_key }}
 
-      - name: 🚀 Chạy Script Deploy (SSH)
+      - name: 🚀 Deploy (SSH)
         if: env.DEPLOY_METHOD == 'ssh'
         run: bash .github/scripts/deploy-rsync.sh
         env:
           GITHUB_REPO: ${{ github.repository }}
           DEPLOY_BRANCH: ${{ env.DEPLOY_BRANCH }}
           DEPLOY_ENV: ${{ env.DEPLOY_ENV }}
+          DEPLOY_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           SSH_HOST: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).host }}
           SSH_USER: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).user }}
           SSH_PORT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ssh_port }}
           ROOT_PATH: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).root_path }}
           FTP_GIT: ${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).ftp_git }}
+          # Optional host key pinning: an SSH_KNOWN_HOSTS secret or "known_hosts" in the server secret
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS || fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).known_hosts }}
 
-      - name: 🏥 Health Check (Basic)
-        if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh') && success()
+      - name: 🏥 Health check (basic)
+        if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh') && success() && !inputs.dry_run
         run: |
-          # Try to guess domain from SSH_HOST or FTP HOST
+          # Guess the domain from the server host
           DOMAIN=$(echo "${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).host }}" | sed -e 's/^ftp\.//')
           ROOT_PATH="${{ fromJson(secrets[format('{0}_CONFIG', env.SERVER_NAME)]).root_path }}"
           WEB_PATH=$(echo "$ROOT_PATH" | sed -E 's|^.*?/public_html/?|/|')
@@ -146,21 +166,20 @@ jobs:
           SITE_URL="https://${DOMAIN}/${WEB_PATH}/${PROJECT_DIR}"
           SITE_URL=$(echo "$SITE_URL" | sed 's|//|/|g' | sed 's|https:/|https://|')
 
-          echo "🔍 Kiểm tra URL dự kiến: $SITE_URL"
+          echo "🔍 Expected URL: $SITE_URL"
           HTTP_STATUS=$(curl -o /dev/null -s -w "%{http_code}" -I -k "$SITE_URL" || echo "FAILED")
 
           if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "301" ] || [ "$HTTP_STATUS" = "302" ] || [ "$HTTP_STATUS" = "401" ]; then
-            echo "✅ Health Check OK: Nhận HTTP $HTTP_STATUS"
+            echo "✅ Health check OK: HTTP $HTTP_STATUS"
           else
-            echo "⚠️ CẢNH BÁO: Không thể truy cập URL dự kiến (HTTP $HTTP_STATUS)."
-            echo "   Có thể URL chưa được public hoặc cấu hình directory không khớp domain."
-            echo "   Vui lòng kiểm tra trang web thủ công!"
+            echo "⚠️ WARNING: the expected URL is not reachable (HTTP $HTTP_STATUS)."
+            echo "   The URL may not be public yet, or the folder does not match the domain."
+            echo "   Please check the site manually."
           fi
 
-      - name: ❌ Lỗi Deploy
+      - name: ❌ Deploy failed
         if: failure()
         run: |
-          echo "❌ Quá trình deploy thất bại!"
-          echo "👉 Kiểm tra log các bước trước đó trên GitHub Actions."
-          echo "TODO: Có thể tích hợp Slack/Discord webhook tại đây."
+          echo "❌ The deploy failed."
+          echo "👉 See the logs of the previous steps in GitHub Actions."
           exit 1

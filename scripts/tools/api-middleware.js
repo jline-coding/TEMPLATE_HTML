@@ -34,6 +34,12 @@ import {
   PROJECT_ROOT
 } from './safety.js';
 
+// The socket address cannot be spoofed by request headers, unlike Host or Origin.
+function isLoopbackRequest(req) {
+  const address = (req.socket && req.socket.remoteAddress) || '';
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
 function isOriginAllowed(origin) {
   if (!origin) return false;
   try {
@@ -60,6 +66,8 @@ const MUTATION_ENDPOINTS = new Set([
 ]);
 
 function sendJson(res, statusCode, data, req = null) {
+  // The Workbench page reads `message`; mirror `error` so failures show the real reason.
+  if (data && data.error && !data.message) data = { ...data, message: data.error };
   const jsonStr = JSON.stringify(data);
   const headers = {
     'Content-Type': 'application/json; charset=UTF-8',
@@ -160,6 +168,24 @@ export function createApiMiddleware() {
       }, req);
     }
 
+    // Changing files and reading the session token are allowed only from this machine,
+    // even when the server is shared on the network with --external.
+    const isMutationRequest = req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD';
+    const pathOnly = req.url.split('?')[0];
+    if ((isMutationRequest || pathOnly === '/__api/token') && !isLoopbackRequest(req)) {
+      return sendJson(res, 403, {
+        success: false,
+        message: '[SECURITY] Thao tác này chỉ được thực hiện trên máy đang chạy dev server.'
+      }, req);
+    }
+    // Browsers always send Origin on POST/DELETE; a mutation without it did not come from the Workbench page.
+    if (isMutationRequest && !isOriginAllowed(origin)) {
+      return sendJson(res, 403, {
+        success: false,
+        message: '[SECURITY] Truy cập bị chặn: thiếu Origin hợp lệ.'
+      }, req);
+    }
+
     if (req.method === 'OPTIONS') {
       const headers = {
         'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
@@ -213,7 +239,7 @@ export function createApiMiddleware() {
     // ─────────────────────────────────────────────
     const isMutation = req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD';
     if (isMutation) {
-      const clientToken = req.headers['x-workbench-token'] || parsedUrl.searchParams.get('token');
+      const clientToken = req.headers['x-workbench-token'];
       if (!isValidDevToken(clientToken)) {
         return sendJson(res, 401, {
           success: false,

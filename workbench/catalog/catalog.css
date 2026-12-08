@@ -69,11 +69,16 @@ html {
     box-sizing: inherit;
 }
 
+button, input, select, textarea {
+    font: inherit;
+}
+
 body {
     margin: 0;
     padding: 0;
     background-color: var(--wb-bg-app);
-    font-family: inherit;
+    /* The Workbench UI has its own type; site fonts load only inside the preview frames. */
+    font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, Roboto, "Noto Sans JP", sans-serif;
     color: var(--wb-text-main);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
@@ -786,68 +791,21 @@ body {
     background: var(--wb-surface-hover);
 }
 
-/* Component Preview Canvas */
+/* Component Preview Canvas: each component renders in its own iframe (see catalog.js). */
 .cs-card__preview {
-    padding: 32px 24px;
-    min-height: 90px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     background: var(--wb-surface);
     background-image: radial-gradient(color-mix(in srgb, var(--gray, #ccc) 45%, transparent) 1.2px, transparent 1.2px);
     background-size: 18px 18px;
-    position: relative;
-    transform: translateZ(0);
-    isolation: isolate;
-    overflow-x: auto;
 }
 
-.cs-card__preview > * {
-    max-width: 100%;
-}
-
-.cs-card__preview header,
-.cs-card__preview footer,
-.cs-card__preview nav,
-.cs-card__preview aside,
-.cs-card__preview main,
-.cs-card__preview section,
-.cs-card__preview form,
-.cs-card__preview .c-header,
-.cs-card__preview .c-footer,
-.cs-card__preview .cs-is-fixed {
-    position: relative !important;
-    top: auto !important;
-    left: auto !important;
-    right: auto !important;
-    bottom: auto !important;
-    width: 100% !important;
-}
-
-.cs-card__preview > .cs-is-floating {
-    position: relative !important;
-    top: auto !important;
-    left: auto !important;
-    right: auto !important;
-    bottom: auto !important;
-    display: inline-block !important;
-    margin: 0 auto !important;
-}
-
-.cs-card__preview > .cs-is-offscreen {
-    transform: none !important;
-    opacity: 1 !important;
-    visibility: visible !important;
-    pointer-events: auto !important;
-}
-
-.cs-card__preview > .cs-is-hidden-mobile {
-    display: block !important;
-    margin: 0 auto !important;
-}
-
-.cs-card__preview--left {
-    justify-content: flex-start;
+.cs-card__frame {
+    display: block;
+    width: 100%;
+    height: 154px;
+    min-height: 90px;
+    border: 0;
+    background: transparent;
+    color-scheme: normal;
 }
 
 .cs-card__footer {
@@ -1197,6 +1155,7 @@ body {
 }
 
 .cs-js-option {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1219,8 +1178,22 @@ body {
     background: var(--wb-primary-tint);
 }
 
+/* Visually hidden but still focusable, so the options work with the keyboard. */
 .cs-js-option input[type="radio"] {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.cs-js-option input[type="radio"]:focus-visible + .cs-js-option__radio {
+    outline: 2px solid var(--wb-primary);
+    outline-offset: 2px;
 }
 
 .cs-js-option__radio {
@@ -1405,9 +1378,7 @@ html[data-lang="ja"] .lang-vi {
     box-shadow: 0 2px 6px rgba(230, 0, 18, 0.35);
 }
 
-.cs-card__preview > *{
-    position: relative !important;
-    left: 0 !important;
-    top: 0 !important;
-    margin: 0 auto !important;
+/* Hidden by the category tabs or the search box. */
+.is-filter-hidden {
+    display: none !important;
 }

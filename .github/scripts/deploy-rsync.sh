@@ -2,52 +2,64 @@
 # ──────────────────────────────────────────────────────────
 # 🚀 DEPLOY VIA SSH + RSYNC
 # ──────────────────────────────────────────────────────────
-# An toàn tuyệt đối:
-#   - Repo Lock: ngăn deploy nhầm thư mục / chéo dự án
-#   - Path Traversal Protection: chặn project_dir nguy hiểm
-#   - Dry-run trước khi thực thi rsync --delete
-#   - Tương thích 3 phương thức: ftp / zip / rsync
+# Safety:
+#   - Repo lock: refuses to deploy into a folder owned by another repository/environment
+#   - Path traversal protection for source_folder, project_dir and the htaccess setting
+#   - Preview (rsync --dry-run) before the real rsync --delete
+#   - Server-side runtime data (Mailform Pro logs/uploads, iplogs counters) is never
+#     deleted or overwritten; new data files are only seeded when missing
+#   - Mailform Pro permissions are applied and verified after every deploy
 #
-# Yêu cầu:
-#   - SSH Key đã được cài đặt (qua webfactory/ssh-agent)
-#   - Biến môi trường: SERVER_SECRET_JSON, DEPLOY_ENV, DEPLOY_BRANCH
+# Requirements:
+#   - SSH key loaded by webfactory/ssh-agent
+#   - Environment: SSH_HOST, SSH_USER, ROOT_PATH, DEPLOY_ENV (SSH_PORT, FTP_GIT, DEPLOY_BRANCH optional)
+#   - Optional: SSH_KNOWN_HOSTS (host key pinning), DEPLOY_DRY_RUN=true (preview only)
 #   - File: deploy-config.json
 # ──────────────────────────────────────────────────────────
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MFP_TOOL="$SCRIPT_DIR/mailformpro.cjs"
+
 echo ""
 echo "================================================"
-echo "   HE THONG DEPLOY AN TOAN - SSH/RSYNC"
+echo "   SAFE DEPLOY - SSH/RSYNC"
 echo "================================================"
 echo ""
 
 # ─────────────────────────────────────────────
-# 1. Đọc cấu hình
+# 1. Read the configuration
 # ─────────────────────────────────────────────
 
 DEPLOY_ENV="${DEPLOY_ENV:-production}"
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-}"
 GITHUB_REPO="${GITHUB_REPO:-}"
+DRY_RUN=false
+[ "${DEPLOY_DRY_RUN:-false}" = "true" ] && DRY_RUN=true
 
 echo "Branch: ${DEPLOY_BRANCH:-'(unknown)'} -> Environment: $(echo "$DEPLOY_ENV" | tr 'a-z' 'A-Z')"
+[ "$DRY_RUN" = true ] && echo "DRY RUN: nothing is written to the server."
 
-# Đọc deploy-config.json
 if [ ! -f "deploy-config.json" ]; then
-    echo "[ERROR] Khong tim thay file deploy-config.json!"
+    echo "[ERROR] deploy-config.json was not found."
     exit 1
 fi
 
 SOURCE_FOLDER=$(jq -r '.source_folder | select(. != null and . != "") // "public"' deploy-config.json)
 PROJECT_DIR=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].project_dir // .project_dir // ""' deploy-config.json)
 
-# Đọc basic_auth (nếu có)
+# Basic auth (optional)
 BASIC_AUTH_USER=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].basic_auth.username // ""' deploy-config.json)
 BASIC_AUTH_PASS=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].basic_auth.password // ""' deploy-config.json)
 
-# Đọc chế độ xử lý .htaccess (mặc định: merge)
+# .htaccess handling (default: merge)
 HTACCESS_CONFIG=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].htaccess // .htaccess // "merge"' deploy-config.json)
 HTACCESS_CONFIG="${HTACCESS_CONFIG:-merge}"
+
+# Mailform Pro permission profile: "standard" (CGI runs as the web server user) or "suexec" (CGI runs as the owner)
+MFP_MODE=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].mailformpro_permissions // .mailformpro_permissions // "standard"' deploy-config.json)
+MFP_MODE="${MFP_MODE:-standard}"
 
 echo "   Project Dir: $PROJECT_DIR"
 echo "   Source:      $SOURCE_FOLDER/"
@@ -55,33 +67,33 @@ echo "   Htaccess:    $HTACCESS_CONFIG"
 echo ""
 
 # ─────────────────────────────────────────────
-# 2. Kiểm tra an toàn (Security Validations)
+# 2. Safety checks
 # ─────────────────────────────────────────────
 
-# 2a. Kiểm tra source folder tồn tại
+# 2a. The source folder must exist
 if [ ! -d "$SOURCE_FOLDER" ]; then
     echo "[ERROR] Source folder \"$SOURCE_FOLDER\" does not exist!"
-    echo "   Vui long chac chan ban da build source hoac kiem tra lai ten source_folder."
+    echo "   Make sure the build ran, or check source_folder in deploy-config.json."
     exit 1
 fi
 
-# 2a-1. PATH TRAVERSAL & CONFINEMENT PROTECTION: source_folder
+# 2a-1. Path traversal and confinement: source_folder
 if [[ ! "$SOURCE_FOLDER" =~ ^[a-zA-Z0-9_-]+$ ]] || [[ "$SOURCE_FOLDER" =~ ^(src|scripts|\.git|node_modules|workbench)$ ]]; then
-    echo "[ERROR] CRITICAL: [SECURITY P0] source_folder \"$SOURCE_FOLDER\" chua ky tu hoac thu muc NGUY HIEM!"
-    echo "   Chi cho phep ten thu muc hop le (vd: public, dist) va khong duoc tro vao src, scripts, .git."
-    echo "   Server protection: auto-terminated."
+    echo "[ERROR] CRITICAL: [SECURITY P0] source_folder \"$SOURCE_FOLDER\" is not allowed!"
+    echo "   Use a plain folder name (e.g. public, dist) that is not src, scripts or .git."
+    echo "   Server protection: deploy stopped."
     exit 1
 fi
 
-# 2b. PATH TRAVERSAL PROTECTION: project_dir chỉ được chứa ký tự an toàn
+# 2b. Path traversal: project_dir may only contain safe characters
 if [[ ! "$PROJECT_DIR" =~ ^[a-zA-Z0-9_.-]+$ ]] || [[ "$PROJECT_DIR" == "." || "$PROJECT_DIR" == ".." ]]; then
-    echo "[ERROR] CRITICAL: project_dir \"$PROJECT_DIR\" chua ky tu NGUY HIEM!"
-    echo "   Chi cho phep: a-z, A-Z, 0-9, dot (.), dash (-), underscore (_)."
-    echo "   Server protection: auto-terminated."
+    echo "[ERROR] CRITICAL: project_dir \"$PROJECT_DIR\" contains unsafe characters!"
+    echo "   Allowed: a-z, A-Z, 0-9, dot (.), dash (-), underscore (_)."
+    echo "   Server protection: deploy stopped."
     exit 1
 fi
 
-# 2c. VALIDATION & PATH CONFINEMENT: htaccess mode / custom file path
+# 2c. Validation and path confinement: htaccess mode / custom file path
 HTACCESS_MODE=""
 HTACCESS_SOURCE_FILE=""
 case "$HTACCESS_CONFIG" in
@@ -102,24 +114,24 @@ case "$HTACCESS_CONFIG" in
             || [[ "$HTACCESS_CONFIG" == /* ]] \
             || [[ "$HTACCESS_CONFIG" =~ (^|/)\.\.(/|$) ]] \
             || [[ "$HTACCESS_CONFIG" =~ ^(\.git(/|$)|\.env($|\.)|node_modules(/|$)|\.htpasswd$) ]]; then
-            echo "[ERROR] CRITICAL: [SECURITY P0] htaccess \"$HTACCESS_CONFIG\" khong hop le hoac chua path traversal!"
-            echo "   Chi cho phep: \"merge\", \"basic_auth_only\", \"preserve\", hoac duong dan file tuong doi an toan trong repo."
+            echo "[ERROR] CRITICAL: [SECURITY P0] htaccess \"$HTACCESS_CONFIG\" is invalid or contains path traversal!"
+            echo "   Allowed: \"merge\", \"basic_auth_only\", \"preserve\", or a safe relative file path inside the repository."
             exit 1
         fi
         if [ ! -f "$HTACCESS_CONFIG" ]; then
-            echo "[ERROR] Khong tim thay file htaccess tuy chinh: \"$HTACCESS_CONFIG\"!"
+            echo "[ERROR] Custom htaccess file not found: \"$HTACCESS_CONFIG\"!"
             exit 1
         fi
         REPO_ROOT_REAL=$(pwd -P)
         HT_DIR_REAL=$(cd "$(dirname "$HTACCESS_CONFIG")" 2>/dev/null && pwd -P || true)
         if [ -z "$HT_DIR_REAL" ] || { [ "$HT_DIR_REAL" != "$REPO_ROOT_REAL" ] && [[ "$HT_DIR_REAL" != "$REPO_ROOT_REAL/"* ]]; }; then
-            echo "[ERROR] CRITICAL: [SECURITY P0] htaccess \"$HTACCESS_CONFIG\" vuot ra ngoai thu muc du an!"
+            echo "[ERROR] CRITICAL: [SECURITY P0] htaccess \"$HTACCESS_CONFIG\" points outside the project folder!"
             exit 1
         fi
         if [ -L "$HTACCESS_CONFIG" ]; then
             HT_TARGET_REAL=$(realpath "$HTACCESS_CONFIG" 2>/dev/null || true)
             if [ -z "$HT_TARGET_REAL" ] || [[ "$HT_TARGET_REAL" != "$REPO_ROOT_REAL/"* ]]; then
-                echo "[ERROR] CRITICAL: [SECURITY P0] htaccess symlink \"$HTACCESS_CONFIG\" tro ra ngoai thu muc du an!"
+                echo "[ERROR] CRITICAL: [SECURITY P0] htaccess symlink \"$HTACCESS_CONFIG\" points outside the project folder!"
                 exit 1
             fi
         fi
@@ -128,19 +140,27 @@ case "$HTACCESS_CONFIG" in
         ;;
 esac
 
+case "$MFP_MODE" in
+    standard|suexec) ;;
+    *)
+        echo "[ERROR] mailformpro_permissions \"$MFP_MODE\" is not supported. Use \"standard\" or \"suexec\"."
+        exit 1
+        ;;
+esac
+
 # ─────────────────────────────────────────────
-# 3. Parse Server Config từ Secret JSON (Đã chạy ở github actions)
+# 3. Server settings (passed in by deploy.yml from the server secret)
 # ─────────────────────────────────────────────
 
-# Các biến SSH_HOST, SSH_USER, SSH_PORT, ROOT_PATH, FTP_GIT đã được ném từ deploy.yml
 SSH_PORT="${SSH_PORT:-22}"
 
-if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$ROOT_PATH" ]; then
-    echo "[ERROR] Server Secret thieu thong tin bat buoc!"
-    echo "   Can co: host, user, root_path"
-    echo "   Tuy chon: ssh_port (mac dinh: 22)"
+if [ -z "${SSH_HOST:-}" ] || [ -z "${SSH_USER:-}" ] || [ -z "${ROOT_PATH:-}" ]; then
+    echo "[ERROR] The server secret is missing required values."
+    echo "   Required: host, user, root_path"
+    echo "   Optional: ssh_port (default: 22), known_hosts"
     exit 1
 fi
+FTP_GIT="${FTP_GIT:-}"
 
 TARGET_DIR="${ROOT_PATH}/${PROJECT_DIR}"
 
@@ -156,16 +176,31 @@ echo "   Target: ${TARGET_DIR}"
 echo "   Meta:   ${REMOTE_META_DIR}"
 echo ""
 
-# SSH options dùng chung (với ControlMaster multiplexing để reuse kết nối)
-SSH_CONTROL_PATH="/tmp/ssh-deploy-%r@%h:%p"
-SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p ${SSH_PORT} -o ControlMaster=auto -o ControlPath=${SSH_CONTROL_PATH} -o ControlPersist=60"
+# Local working folder (outside the source folder, so rsync never picks it up)
+LOCAL_META_DIR=$(mktemp -d)
 
-# Helper function: chạy lệnh SSH trên server
+# Host key: verified when known_hosts is configured, otherwise accepted with a warning (previous behaviour).
+KNOWN_HOSTS_FILE="${LOCAL_META_DIR}/known_hosts"
+if [ -n "${SSH_KNOWN_HOSTS:-}" ]; then
+    printf '%s\n' "$SSH_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+    HOST_KEY_OPTS="-o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS_FILE}"
+    echo "[OK] Host key: verified against the configured known_hosts."
+else
+    HOST_KEY_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    echo "[WARNING] No known_hosts configured, so the server host key is not verified."
+    echo "   Add \"known_hosts\" to the server secret (or an SSH_KNOWN_HOSTS secret) to enable verification."
+fi
+
+# Shared SSH options (ControlMaster reuses one connection)
+SSH_CONTROL_PATH="/tmp/ssh-deploy-%r@%h:%p"
+SSH_OPTS="${HOST_KEY_OPTS} -o LogLevel=ERROR -p ${SSH_PORT} -o ControlMaster=auto -o ControlPath=${SSH_CONTROL_PATH} -o ControlPersist=60"
+
+# Runs a command on the server
 ssh_exec() {
     ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "$@"
 }
 
-# Cleanup SSH multiplexing & temp files on exit
+# Close the shared connection and remove local temp files on exit
 cleanup_ssh() {
     ssh -O exit -o ControlPath="${SSH_CONTROL_PATH}" "${SSH_USER}@${SSH_HOST}" 2>/dev/null || true
     if [ -n "${LOCAL_META_DIR:-}" ] && [ -d "${LOCAL_META_DIR}" ]; then
@@ -175,86 +210,86 @@ cleanup_ssh() {
 trap cleanup_ssh EXIT
 
 # ─────────────────────────────────────────────
-# 4. SECURITY: Repo Lock (chống deploy nhầm thư mục)
+# 4. SECURITY: repo lock (prevents deploying into the wrong folder)
 # ─────────────────────────────────────────────
 
 LOCK_ID="${GITHUB_REPO}:${DEPLOY_ENV}"
 IS_FIRST_DEPLOY=false
 
-# Kiểm tra thư mục đích có tồn tại không
 DIR_EXISTS=$(ssh_exec "[ -d '${TARGET_DIR}' ] && echo 'yes' || echo 'no'")
 
 if [ "$DIR_EXISTS" = "yes" ]; then
-    echo "[INFO] Thu muc da ton tai, kiem tra repo lock..."
+    echo "[INFO] Target folder exists, checking the repo lock..."
 
-    # Đọc .repo_lock từ server
     LOCK_CONTENT=$(ssh_exec "cat '${REMOTE_META_DIR}/.repo_lock' 2>/dev/null || cat '${TARGET_DIR}/.deploy/.repo_lock' 2>/dev/null || cat '${TARGET_DIR}/.repo_lock' 2>/dev/null || echo ''")
 
     if [ -z "$LOCK_CONTENT" ]; then
         echo "========================================"
-        echo "   [ERROR] THU MUC DA TON TAI NHUNG"
-        echo "   KHONG CO FILE .repo_lock"
+        echo "   [ERROR] TARGET FOLDER EXISTS"
+        echo "   WITHOUT A .repo_lock FILE"
         echo "========================================"
-        echo "Thu muc [${PROJECT_DIR}] da ton tai tren server nhung khong co .repo_lock."
-        echo "Co the thu muc nay duoc tao thu cong hoac boi he thong khac."
+        echo "The folder [${PROJECT_DIR}] already exists on the server but has no .repo_lock."
+        echo "It was probably created by hand or by another system."
         echo ""
-        echo "Cach xu ly:"
-        echo "  1. Xoa thu muc tren server thu cong, roi deploy lai."
-        echo "  2. Tao file .repo_lock thu cong tai: ${REMOTE_META_DIR}/.repo_lock voi noi dung: ${LOCK_ID}"
+        echo "To continue:"
+        echo "  1. Remove the folder on the server, then deploy again, or"
+        echo "  2. Create ${REMOTE_META_DIR}/.repo_lock containing: ${LOCK_ID}"
         echo ""
-        echo "DEPLOY BI HUY de bao ve du lieu."
+        echo "DEPLOY STOPPED to protect the existing data."
         exit 1
     fi
 
-    # So sánh lock (tương thích ngược với format cũ không có :env)
+    # Compare the lock (the older format without ":env" is still accepted)
     if [ "$LOCK_CONTENT" != "$LOCK_ID" ] && [ "$LOCK_CONTENT" != "$GITHUB_REPO" ]; then
-        echo "[SECURITY] Thu muc [${PROJECT_DIR}] thuoc ve [${LOCK_CONTENT}]."
-        echo "   Hien tai: [${LOCK_ID}]. DEPLOY BI HUY!"
+        echo "[SECURITY] The folder [${PROJECT_DIR}] belongs to [${LOCK_CONTENT}]."
+        echo "   This deploy is [${LOCK_ID}]. DEPLOY STOPPED!"
         exit 1
     fi
 
-    echo "[OK] Repo lock khop [${LOCK_CONTENT}] - an toan de tiep tuc."
+    echo "[OK] Repo lock matches [${LOCK_CONTENT}]."
 
-    # MIGRATION: Nâng cấp cấu trúc metadata cũ lên hệ thống mới NGAY LẬP TỨC
-    ssh_exec "mkdir -p '${REMOTE_META_DIR}'"
-    if [ "$REMOTE_META_DIR" != "${TARGET_DIR}/.deploy" ]; then
+    if [ "$DRY_RUN" = false ]; then
+        # Migrate metadata written by older deploys to the current layout
+        ssh_exec "mkdir -p '${REMOTE_META_DIR}'"
+        if [ "$REMOTE_META_DIR" != "${TARGET_DIR}/.deploy" ]; then
+            ssh_exec "
+                [ -f '${TARGET_DIR}/.deploy/.repo_lock' ] && mv '${TARGET_DIR}/.deploy/.repo_lock' '${REMOTE_META_DIR}/.repo_lock'
+                [ -f '${TARGET_DIR}/.deploy/.deploy_sha' ] && mv '${TARGET_DIR}/.deploy/.deploy_sha' '${REMOTE_META_DIR}/.deploy_sha'
+                [ -f '${TARGET_DIR}/.deploy/.deploy_manifest.json' ] && mv '${TARGET_DIR}/.deploy/.deploy_manifest.json' '${REMOTE_META_DIR}/.deploy_manifest.json'
+                rm -rf '${TARGET_DIR}/.deploy' 2>/dev/null
+            " 2>/dev/null || true
+        fi
         ssh_exec "
-            [ -f '${TARGET_DIR}/.deploy/.repo_lock' ] && mv '${TARGET_DIR}/.deploy/.repo_lock' '${REMOTE_META_DIR}/.repo_lock'
-            [ -f '${TARGET_DIR}/.deploy/.deploy_sha' ] && mv '${TARGET_DIR}/.deploy/.deploy_sha' '${REMOTE_META_DIR}/.deploy_sha'
-            [ -f '${TARGET_DIR}/.deploy/.deploy_manifest.json' ] && mv '${TARGET_DIR}/.deploy/.deploy_manifest.json' '${REMOTE_META_DIR}/.deploy_manifest.json'
-            rm -rf '${TARGET_DIR}/.deploy' 2>/dev/null
+            [ -f '${TARGET_DIR}/.repo_lock' ] && mv '${TARGET_DIR}/.repo_lock' '${REMOTE_META_DIR}/.repo_lock'
+            [ -f '${TARGET_DIR}/.deploy_sha' ] && mv '${TARGET_DIR}/.deploy_sha' '${REMOTE_META_DIR}/.deploy_sha'
+            [ -f '${TARGET_DIR}/.deploy_manifest.json' ] && mv '${TARGET_DIR}/.deploy_manifest.json' '${REMOTE_META_DIR}/.deploy_manifest.json'
+            rm -f '${TARGET_DIR}/.repo_lock' '${TARGET_DIR}/.deploy_sha' '${TARGET_DIR}/.deploy_manifest.json' 2>/dev/null
         " 2>/dev/null || true
     fi
-    ssh_exec "
-        [ -f '${TARGET_DIR}/.repo_lock' ] && mv '${TARGET_DIR}/.repo_lock' '${REMOTE_META_DIR}/.repo_lock'
-        [ -f '${TARGET_DIR}/.deploy_sha' ] && mv '${TARGET_DIR}/.deploy_sha' '${REMOTE_META_DIR}/.deploy_sha'
-        [ -f '${TARGET_DIR}/.deploy_manifest.json' ] && mv '${TARGET_DIR}/.deploy_manifest.json' '${REMOTE_META_DIR}/.deploy_manifest.json'
-        rm -f '${TARGET_DIR}/.repo_lock' '${TARGET_DIR}/.deploy_sha' '${TARGET_DIR}/.deploy_manifest.json' 2>/dev/null
-    " 2>/dev/null || true
-
 else
     IS_FIRST_DEPLOY=true
-    echo "[INFO] Thu muc chua ton tai - lan deploy dau tien."
+    echo "[INFO] Target folder does not exist yet - first deploy."
 fi
 
 # ─────────────────────────────────────────────
-# 5. Chuẩn bị thư mục metadata trung gian ở Local (mktemp)
+# 5. Local metadata
 # ─────────────────────────────────────────────
 
-# Thay vì tạo trong Source Folder (dễ bị rsync kéo nhầm), ta tạo riêng trong thư mục tạm độc lập
-LOCAL_META_DIR=$(mktemp -d)
-
-# 5a. Tạo .repo_lock
 echo "$LOCK_ID" > "${LOCAL_META_DIR}/.repo_lock"
 echo "[OK] .repo_lock: ${LOCK_ID}"
 
-# 5b. Lưu SHA hiện tại
 CURRENT_SHA=$(git rev-parse HEAD)
 echo "$CURRENT_SHA" > "${LOCAL_META_DIR}/.deploy_sha"
 echo "[OK] SHA: ${CURRENT_SHA:0:8}"
 
+# CGI scripts with CRLF line endings fail on the server (500).
+CONVERTED=$(node "$MFP_TOOL" normalize "$SOURCE_FOLDER" | wc -l)
+if [ "$CONVERTED" -gt 0 ]; then
+    echo "[OK] Converted ${CONVERTED} CGI/Perl file(s) to LF line endings."
+fi
+
 # ─────────────────────────────────────────────
-# 6. Helper & chuẩn bị .htpasswd / block Basic Auth
+# 6. Helpers and the .htpasswd / Basic Auth block
 # ─────────────────────────────────────────────
 
 strip_auto_basic_auth() {
@@ -299,13 +334,13 @@ HTACCESS_FINAL_FILE="${LOCAL_META_DIR}/.htaccess.final"
 
 if [ -n "$BASIC_AUTH_USER" ] && [ -n "$BASIC_AUTH_PASS" ]; then
     echo ""
-    echo "--- Chuan bi .htpasswd & block Basic Auth ---"
+    echo "--- Preparing .htpasswd and the Basic Auth block ---"
 
-    # Tạo .htpasswd bằng openssl (có sẵn trên Ubuntu runner)
+    # .htpasswd hashed with openssl (available on the Ubuntu runner)
     HASHED_PASS=$(openssl passwd -apr1 "$BASIC_AUTH_PASS")
     printf '%s:%s\n' "$BASIC_AUTH_USER" "$HASHED_PASS" > "${LOCAL_META_DIR}/.htpasswd"
 
-    # Tạo block Basic Auth có marker để merge/update an toàn
+    # Marked block, so later deploys can update or remove it safely
     cat > "$HTACCESS_AUTH_FILE" << HTEOF
 # BEGIN AUTO BASIC AUTH
 <Files ~ "^\.">
@@ -318,24 +353,13 @@ Require valid-user
 # END AUTO BASIC AUTH
 HTEOF
 
-    echo "[OK] .htpasswd & block Basic Auth da san sang."
+    echo "[OK] .htpasswd and the Basic Auth block are ready."
 else
-    echo "[INFO] basic_auth khong co - khong tao block Basic Auth."
+    echo "[INFO] No basic_auth configured - no Basic Auth block."
 fi
 
 # ─────────────────────────────────────────────
-# 7. Tạo thư mục đích trên server (lần đầu)
-# ─────────────────────────────────────────────
-
-if [ "$IS_FIRST_DEPLOY" = true ]; then
-    echo ""
-    echo "--- FIRST DEPLOY: Tao cau truc thu muc ---"
-    ssh_exec "mkdir -p '${TARGET_DIR}' && mkdir -p '${REMOTE_META_DIR}'"
-    echo "[OK] Thu muc da tao: ${TARGET_DIR} va ${REMOTE_META_DIR}"
-fi
-
-# ─────────────────────────────────────────────
-# 8. CHECK SHA - Bỏ qua nếu không thay đổi
+# 7. Skip when the deployed commit has not changed
 # ─────────────────────────────────────────────
 
 if [ "$IS_FIRST_DEPLOY" = false ]; then
@@ -344,22 +368,24 @@ if [ "$IS_FIRST_DEPLOY" = false ]; then
         echo "Previous SHA: ${LAST_SHA:0:8}"
         echo "Current SHA:  ${CURRENT_SHA:0:8}"
         if [ "$LAST_SHA" = "$CURRENT_SHA" ]; then
-            echo "[INFO] SHA giong nhau - khong can update."
+            echo "[INFO] Same commit as the last deploy - nothing to update."
             echo ""
-            echo "[OK] Deploy hoan tat (khong co thay doi)."
+            echo "[OK] Deploy finished (no changes)."
             exit 0
         fi
     fi
 fi
 
 # ─────────────────────────────────────────────
-# 9. RSYNC: Đồng bộ source → server
+# 8. RSYNC: source -> server
 # ─────────────────────────────────────────────
 
 echo ""
-echo "--- RSYNC: Dong bo files ---"
+echo "--- RSYNC: syncing files ---"
 
-# Khởi tạo danh sách loại trừ bảo mật mặc định (chỉ neo ở thư mục gốc bằng "/" để không chặn .htaccess trong thư mục con)
+# Default exclusions. Root-anchored entries ("/") do not block .htaccess files in subfolders.
+# Unanchored entries protect server-side runtime data in any folder; excluded paths are also
+# protected from --delete.
 EXCLUDE_FILE="${LOCAL_META_DIR}/rsync-exclude.txt"
 cat > "$EXCLUDE_FILE" << 'EOF'
 /.htaccess
@@ -368,17 +394,19 @@ cat > "$EXCLUDE_FILE" << 'EOF'
 /.deploy_sha
 /.deploy_manifest.json
 /.repo_lock
+mailformpro/data/
+iplogs/*.dat.cgi
 EOF
 
-# Đọc thêm ngoại lệ (ignore_paths) từ deploy-config.json để bảo tồn các thư mục của user upload
+# Extra exclusions (ignore_paths) from deploy-config.json keep user uploads on the server
 IGNORE_PATHS=$(jq -r --arg env "$DEPLOY_ENV" '.[$env].ignore_paths[]? // empty' deploy-config.json)
 if [ -n "$IGNORE_PATHS" ]; then
-    echo "--- Paths exclude tu config ---"
+    echo "--- Excluded paths from the config ---"
     echo "$IGNORE_PATHS"
     echo "$IGNORE_PATHS" >> "$EXCLUDE_FILE"
 fi
 
-# Quan trọng: source_folder phải kết thúc bằng "/" để rsync copy nội dung (không copy tên thư mục)
+# The trailing "/" makes rsync copy the folder contents, not the folder itself
 RSYNC_SRC="${SOURCE_FOLDER}/"
 RSYNC_DEST="${SSH_USER}@${SSH_HOST}:${TARGET_DIR}/"
 
@@ -386,8 +414,24 @@ echo "Source:  ${RSYNC_SRC}"
 echo "Dest:    ${RSYNC_DEST}"
 echo ""
 
-# DRY-RUN trước → hiển thị những gì sẽ thay đổi (an toàn tuyệt đối)
-echo "--- Dry-run (preview thay doi) ---"
+if [ "$IS_FIRST_DEPLOY" = true ] && [ "$DRY_RUN" = true ]; then
+    echo "--- Preview: first deploy, every file would be uploaded ---"
+    (cd "$SOURCE_FOLDER" && find . -type f | sed 's|^\./||' | sort | head -50)
+    echo "[INFO] Total files: $(find "$SOURCE_FOLDER" -type f | wc -l)"
+    echo ""
+    echo "[OK] DRY RUN finished - nothing was written to the server."
+    exit 0
+fi
+
+if [ "$IS_FIRST_DEPLOY" = true ]; then
+    echo ""
+    echo "--- FIRST DEPLOY: creating folders ---"
+    ssh_exec "mkdir -p '${TARGET_DIR}' && mkdir -p '${REMOTE_META_DIR}'"
+    echo "[OK] Created ${TARGET_DIR} and ${REMOTE_META_DIR}"
+fi
+
+# Preview first: shows what will change
+echo "--- Preview (rsync --dry-run) ---"
 DRY_RUN_OUTPUT=$(rsync -avz --dry-run --delete \
     --exclude-from="$EXCLUDE_FILE" \
     -e "ssh ${SSH_OPTS}" \
@@ -397,58 +441,87 @@ echo "$DRY_RUN_OUTPUT" | tail -30
 echo ""
 echo "[INFO] Total changes detected: ~${DRY_RUN_COUNT} items"
 
-echo ""
-echo "--- Thuc thi rsync ---"
+if [ "$DRY_RUN" = true ]; then
+    echo ""
+    echo "[OK] DRY RUN finished - nothing was written to the server."
+    exit 0
+fi
 
-# RSYNC thật - đồng bộ hoàn toàn thay đổi (thêm sửa xóa) TRONG phạm vi project_dir
+echo ""
+echo "--- Running rsync ---"
+
+# Full sync (add, update, delete) inside project_dir only
 rsync -avz --delete \
     --exclude-from="$EXCLUDE_FILE" \
     --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     -e "ssh ${SSH_OPTS}" \
     "$RSYNC_SRC" "$RSYNC_DEST"
 
-RSYNC_EXIT=$?
-
-if [ $RSYNC_EXIT -ne 0 ]; then
-    echo "[ERROR] Rsync that bai voi exit code: ${RSYNC_EXIT}"
-    exit $RSYNC_EXIT
-fi
+# Runtime data files are only uploaded when they do not exist on the server yet
+rsync -avz --ignore-existing \
+    --include='*/' --include='mailformpro/data/***' --include='iplogs/*.dat.cgi' --exclude='*' \
+    -e "ssh ${SSH_OPTS}" \
+    "$RSYNC_SRC" "$RSYNC_DEST"
 
 echo ""
-echo "[OK] Rsync hoan tat thanh cong!"
+echo "[OK] Rsync finished."
 
 # ─────────────────────────────────────────────
-# 9.5 Cấu hình phân quyền cho Mailform Pro (CGI)
+# 9. Mailform Pro (CGI): permissions and interpreter check
 # ─────────────────────────────────────────────
+DEPLOY_FAILED=0
 echo ""
-echo "--- Set permissions for Mailform Pro (CGI) ---"
-ssh_exec "
-    find '${TARGET_DIR}' -type d -name 'mailformpro' 2>/dev/null | while read mfp_dir; do
-        chmod -f 755 \"\$mfp_dir\" || true
-        chmod -f 777 \"\$mfp_dir/data\" || true
-        chmod -f 755 \"\$mfp_dir/mailformpro.cgi\" || true
-        
-        parent_dir=\$(dirname \"\$mfp_dir\")
-        if [ -d \"\$parent_dir/iplogs\" ]; then
-            chmod -f 755 \"\$parent_dir/iplogs\" || true
-            chmod -f 755 \"\$parent_dir/iplogs/iplogs.cgi\" || true
-            chmod -f 777 \"\$parent_dir/iplogs/iplogs.dat.cgi\" || true
+echo "--- Mailform Pro permissions (mode: ${MFP_MODE}) ---"
+MFP_PLAN="${LOCAL_META_DIR}/mfp_plan"
+node "$MFP_TOOL" plan "$SOURCE_FOLDER" "$MFP_MODE" > "$MFP_PLAN"
+if [ -s "$MFP_PLAN" ]; then
+    # Apply the plan on the server, then read the modes back and compare.
+    awk -v base="$TARGET_DIR" '{ printf "chmod %s \"%s/%s\"\n", $1, base, substr($0, index($0, " ") + 1) }' "$MFP_PLAN" > "${LOCAL_META_DIR}/mfp_chmod.sh"
+    awk -v base="$TARGET_DIR" '{ printf "stat -c \"%%a %%n\" \"%s/%s\"\n", base, substr($0, index($0, " ") + 1) }' "$MFP_PLAN" > "${LOCAL_META_DIR}/mfp_stat.sh"
+    ssh_exec "sh -s" < "${LOCAL_META_DIR}/mfp_chmod.sh" || true
+    ssh_exec "sh -s" < "${LOCAL_META_DIR}/mfp_stat.sh" > "${LOCAL_META_DIR}/mfp_actual" 2>/dev/null || true
+    declare -A ACTUAL_MODE=()
+    while read -r actual_mode actual_path; do
+        ACTUAL_MODE["$actual_path"]="$actual_mode"
+    done < "${LOCAL_META_DIR}/mfp_actual"
+    MISMATCH=0
+    while read -r mode rel; do
+        actual="${ACTUAL_MODE["$TARGET_DIR/$rel"]:-}"
+        if [ "$actual" != "$mode" ]; then
+            echo "   [ERROR] $rel: expected $mode, found ${actual:-missing}"
+            MISMATCH=$((MISMATCH + 1))
+        fi
+    done < "$MFP_PLAN"
+    TOTAL=$(wc -l < "$MFP_PLAN")
+    if [ "$MISMATCH" -gt 0 ]; then
+        echo "[ERROR] Mailform Pro permissions: $MISMATCH of $TOTAL path(s) differ. Fix them on the server, or set mailformpro_permissions in deploy-config.json."
+        DEPLOY_FAILED=1
+    else
+        echo "[OK] Mailform Pro permissions verified ($TOTAL paths)."
+    fi
+    # The CGI interpreter named on the first line must exist on the server.
+    node "$MFP_TOOL" interpreters "$SOURCE_FOLDER" | while read -r interpreter rel; do
+        if ssh_exec "[ -x \"$interpreter\" ]" < /dev/null; then
+            echo "[OK] $rel: interpreter $interpreter found."
+        else
+            echo "[WARNING] $rel starts with #!$interpreter, which does not exist on the server (the form will answer 500)."
         fi
     done
-" 2>/dev/null || true
-echo "[OK] Permissions checked and applied."
+else
+    echo "[INFO] Mailform Pro is not used in this site."
+fi
 
 # ─────────────────────────────────────────────
-# 10. Đồng bộ .htpasswd & .htaccess (linh hoạt theo cấu hình htaccess)
+# 10. .htpasswd and .htaccess (depends on the htaccess setting)
 # ─────────────────────────────────────────────
 
 echo ""
-echo "--- Dong bo .htpasswd & .htaccess (mode: ${HTACCESS_MODE}) ---"
+echo "--- Syncing .htpasswd and .htaccess (mode: ${HTACCESS_MODE}) ---"
 
 if [ -n "$BASIC_AUTH_USER" ] && [ -n "$BASIC_AUTH_PASS" ]; then
     cat "${LOCAL_META_DIR}/.htpasswd" | ssh_exec "cat > '${TARGET_DIR}/.htpasswd'"
     ssh_exec "chmod 644 '${TARGET_DIR}/.htpasswd'"
-    echo "[OK] .htpasswd da dong bo."
+    echo "[OK] .htpasswd uploaded."
 else
     ssh_exec "rm -f '${TARGET_DIR}/.htpasswd' 2>/dev/null" || true
 fi
@@ -473,18 +546,18 @@ if [ "$HTACCESS_MODE" = "preserve" ]; then
         compose_htaccess "$HTACCESS_AUTH_FILE" "$HTACCESS_BODY_FILE" "$HTACCESS_FINAL_FILE"
         cat "$HTACCESS_FINAL_FILE" | ssh_exec "cat > '${TARGET_DIR}/.htaccess'"
         ssh_exec "chmod 644 '${TARGET_DIR}/.htaccess'"
-        echo "[OK] .htaccess da cap nhat block Basic Auth va giu nguyen rule tren server (mode: preserve)."
+        echo "[OK] .htaccess: Basic Auth block updated, server rules kept (mode: preserve)."
     elif [ "$HAS_AUTO_MARKER" = "yes" ]; then
         if [ -s "$HTACCESS_BODY_FILE" ]; then
             cat "$HTACCESS_BODY_FILE" | ssh_exec "cat > '${TARGET_DIR}/.htaccess'"
             ssh_exec "chmod 644 '${TARGET_DIR}/.htaccess'"
-            echo "[OK] Da go bo block Basic Auth tu dong va giu nguyen rule tren server (mode: preserve)."
+            echo "[OK] Removed the automatic Basic Auth block, server rules kept (mode: preserve)."
         else
             ssh_exec "rm -f '${TARGET_DIR}/.htaccess' 2>/dev/null" || true
-            echo "[OK] Da go bo .htaccess (chi chua block Basic Auth tu dong)."
+            echo "[OK] Removed .htaccess (it only held the automatic Basic Auth block)."
         fi
     else
-        echo "[INFO] htaccess=preserve -> giu nguyen .htaccess hien co tren server."
+        echo "[INFO] htaccess=preserve -> the server .htaccess is kept as is."
     fi
 else
     : > "$HTACCESS_BODY_FILE"
@@ -496,31 +569,29 @@ else
 
     if [ -s "$HTACCESS_FINAL_FILE" ]; then
         cat "$HTACCESS_FINAL_FILE" | ssh_exec "cat > '${TARGET_DIR}/.htaccess'"
-        # Đặt quyền chặt cho file bảo mật (644 thay vì 640 để Apache www-data có thể đọc)
+        # 644 (not 640) so the Apache user can read it
         ssh_exec "chmod 644 '${TARGET_DIR}/.htaccess'"
-        echo "[OK] .htaccess da dong bo (mode: ${HTACCESS_MODE})."
+        echo "[OK] .htaccess uploaded (mode: ${HTACCESS_MODE})."
     else
         ssh_exec "rm -f '${TARGET_DIR}/.htaccess' 2>/dev/null" || true
-        echo "[OK] Da go bo .htaccess (khong co basic_auth va khong co rule .htaccess nguon)."
+        echo "[OK] Removed .htaccess (no basic_auth and no source .htaccess rules)."
     fi
 fi
 
 # ─────────────────────────────────────────────
-# 10.5 Cập nhật cục bộ Metadata (.repo_lock, .deploy_sha)
+# 11. Deploy metadata (.repo_lock, .deploy_sha)
 # ─────────────────────────────────────────────
-echo "--- Cap nhat Metadata Tracking ---"
+echo "--- Updating deploy metadata ---"
 cat "${LOCAL_META_DIR}/.repo_lock" | ssh_exec "cat > '${REMOTE_META_DIR}/.repo_lock'"
 cat "${LOCAL_META_DIR}/.deploy_sha" | ssh_exec "cat > '${REMOTE_META_DIR}/.deploy_sha'"
-echo "[OK] Nhat ky Deploy ghi nhan thanh cong."
-
-# ─────────────────────────────────────────────
-# 11. Cleanup local
-# ─────────────────────────────────────────────
-
-rm -rf "$LOCAL_META_DIR"
+echo "[OK] Deploy metadata recorded."
 
 echo "================================================"
-echo "   DEPLOY HOAN TAT THANH CONG!"
+if [ "$DEPLOY_FAILED" -ne 0 ]; then
+    echo "   DEPLOY FINISHED WITH ERRORS (see above)"
+else
+    echo "   DEPLOY FINISHED SUCCESSFULLY"
+fi
 echo "================================================"
 echo ""
 echo "  Environment: $(echo "$DEPLOY_ENV" | tr 'a-z' 'A-Z')"
@@ -528,3 +599,4 @@ echo "  Server:      ${SSH_USER}@${SSH_HOST}:${SSH_PORT}"
 echo "  Target:      ${TARGET_DIR}"
 echo "  SHA:         ${CURRENT_SHA:0:8}"
 echo ""
+exit "$DEPLOY_FAILED"

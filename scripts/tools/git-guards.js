@@ -47,9 +47,9 @@ export function assertCleanWorkingTree(cwd = PROJECT_ROOT) {
   const { isClean, output } = checkGitWorkingTree(cwd);
   if (!isClean) {
     throw new Error(
-      `[RELEASE GUARD] Release bị dừng: Git working tree chưa sạch!\n` +
-      `  Vui lòng commit hoặc stash toàn bộ thay đổi trước khi release/deploy.\n` +
-      `  Trạng thái hiện tại:\n${output.split('\n').map(l => '    ' + l).join('\n')}`
+      `[RELEASE GUARD] Release stopped: the Git working tree is not clean!\n` +
+      `  Commit or stash all changes before release/deploy.\n` +
+      `  Current status:\n${output.split('\n').map(l => '    ' + l).join('\n')}`
     );
   }
   return true;
@@ -62,8 +62,8 @@ export function assertCleanWorkingTree(cwd = PROJECT_ROOT) {
 export function assertNoServerPush(command) {
   if (typeof command === 'string' && /git\s+push/i.test(command)) {
     throw new Error(
-      `[SECURITY] Vi phạm quy tắc Git: Server/Build script không được phép push source ngược về GitHub!\n` +
-      `  GitHub là Source of Truth duy nhất.`
+      `[SECURITY] Git rule violation: server/build scripts must not push source back to GitHub!\n` +
+      `  GitHub is the single source of truth.`
     );
   }
   return true;

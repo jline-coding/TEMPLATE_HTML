@@ -195,7 +195,10 @@ export function installComponent(targetName, options = {}, paths = getDefaultPat
     tx.activeComponents.add(componentKey);
 
     if (!jsFile && options.targetJsFile && options.targetJsFile !== '__skip__' && options.targetJsFile !== 'none' && existsSync(resolve(paths.wbJsDir, options.targetJsFile))) {
-      jsFile = options.targetJsFile;
+      // A shared Workbench file (e.g. common.js) only contributes this component's marked
+      // module; without one, nothing is installed instead of copying the whole file.
+      const sharedJs = readFileSync(resolve(paths.wbJsDir, options.targetJsFile), 'utf8');
+      if (getComponentJsRange(sharedJs, componentKey)) jsFile = options.targetJsFile;
     }
 
     if (!ejsFile && !scssFile && !jsFile) {

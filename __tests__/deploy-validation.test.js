@@ -84,10 +84,10 @@ source "$TEST_SSH_SCRIPT"
         expect(result.status).toBe(1);
         expect(output).not.toContain('UNEXPECTED_NETWORK_CONNECTION');
         if (['template_test_html', 'site-v1.0', '.preview'].includes(name)) {
-          expect(output).toContain('Server Secret thieu thong tin');
+          expect(output).toMatch(/server secret is missing/i);
         } else {
           expect(output).toContain('project_dir');
-          expect(output).toContain('NGUY HIEM');
+          expect(output).toMatch(/unsafe characters/i);
         }
       } finally {
         if (dirname(sandbox) !== root) throw new Error('Unsafe test cleanup path');
@@ -189,7 +189,7 @@ describe('Flexible .htaccess configuration (FTP & SSH)', () => {
         try { await context.deploy(); } catch (e) { failure = e.message; }
         expect(connection).not.toHaveBeenCalled();
         expect(failure).toBe('exit:1');
-        expect(error.mock.calls.flat().join('\n')).toMatch(/htaccess|path traversal|Khong tim thay/i);
+        expect(error.mock.calls.flat().join('\n')).toMatch(/htaccess|path traversal|not found/i);
       } finally {
         if (dirname(sandbox) !== root) throw new Error('Unsafe test cleanup path');
         rmSync(sandbox, { recursive: true, force: true });
@@ -303,7 +303,7 @@ source "$TEST_SSH_SCRIPT"
         const output = (result.stdout || '') + (result.stderr || '');
         expect(result.status).toBe(1);
         expect(output).not.toContain('UNEXPECTED_NETWORK_CONNECTION');
-        expect(output).toMatch(/htaccess|path traversal|Khong tim thay/i);
+        expect(output).toMatch(/htaccess|path traversal|not found/i);
       } finally {
         if (dirname(sandbox) !== root) throw new Error('Unsafe test cleanup path');
         rmSync(sandbox, { recursive: true, force: true });

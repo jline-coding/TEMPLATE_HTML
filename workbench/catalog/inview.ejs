@@ -23,9 +23,8 @@
   <!-- Workbench Inview Showcase Styles (100% self-contained Reset, Base, and Inview Component) -->
   <link rel="stylesheet" href="./inview.css?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>">
 
-  <!-- jQuery & Site Shared Inview JS -->
-  <script src="../assets/vendor/jquery/jquery-4.0.0.min.js" defer></script>
-  <script src="../assets/js/inview.js" defer></script>
+  <!-- Site shared inview script (only when the project has it) -->
+  <%- typeof siteScriptTags !== 'undefined' ? siteScriptTags : '' %>
   
   <!-- Workbench Inview Controller -->
   <script src="./inview.js?v=<%= (typeof devToken !== 'undefined' && devToken) ? devToken : '1' %>" defer></script>

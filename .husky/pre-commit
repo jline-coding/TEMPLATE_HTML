@@ -1,3 +1,26 @@
 unset SHELL
-node scripts/build.js
+# Rebuild public/ on every commit so the repository never holds stale output
+# (developers do not have to remember to run the build).
+
+STAGED=$(git diff --cached --name-only)
+
+# public/__workbench is the local Workbench preview and must never be committed.
+if printf '%s\n' "$STAGED" | grep -q '/__workbench/'; then
+  echo "pre-commit: the Workbench preview (__workbench) is staged. Unstage it with: git reset -q -- public/__workbench"
+  exit 1
+fi
+
+# Nothing that affects the site output is staged (e.g. README or workflow edits): skip the build.
+if [ -n "$STAGED" ] && ! printf '%s\n' "$STAGED" | grep -qE '^(src/|scripts/|public/|package(-lock)?\.json$|deploy-config\.json$)'; then
+  echo "pre-commit: no site source staged - build skipped."
+  exit 0
+fi
+
+# The build reads the working tree, so unstaged src/ edits end up in public/ but not in src/.
+if git diff --name-only -- src | grep -q .; then
+  echo "pre-commit: WARNING - src/ has unstaged changes. They are included in the built public/ files;"
+  echo "            stage them too (git add src) so src/ and public/ match."
+fi
+
+node scripts/build.js || exit 1
 git add public

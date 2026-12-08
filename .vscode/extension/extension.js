@@ -15,7 +15,7 @@ function activate(context) {
   let exportDisposable = vscode.commands.registerCommand('jline.exportToWorkbench', async function () {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
-      vscode.window.showWarningMessage('Không có file nào đang mở trong editor!');
+      vscode.window.showWarningMessage('No file is open in the editor!');
       return;
     }
 
@@ -25,14 +25,14 @@ function activate(context) {
 
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (!workspaceFolders || workspaceFolders.length === 0) {
-      vscode.window.showWarningMessage('Vui lòng mở workspace thư mục dự án!');
+      vscode.window.showWarningMessage('Please open the project folder as a workspace!');
       return;
     }
     const rootPath = workspaceFolders[0].uri.fsPath;
     const scriptPath = path.join(rootPath, 'scripts', 'export-selection.js');
 
     if (!fs.existsSync(scriptPath)) {
-      vscode.window.showErrorMessage(`Không tìm thấy script export: ${scriptPath}`);
+      vscode.window.showErrorMessage(`Export script not found: ${scriptPath}`);
       return;
     }
 
@@ -55,7 +55,7 @@ function activate(context) {
 
     vscode.window.withProgress({
       location: vscode.ProgressLocation.Notification,
-      title: "⚡ Đang xuất component vào Workbench Showroom...",
+      title: "⚡ Exporting component to Workbench Showroom...",
       cancellable: false
     }, async () => {
       return new Promise((resolve) => {
@@ -66,7 +66,7 @@ function activate(context) {
           }
 
           if (error) {
-            vscode.window.showErrorMessage(`Lỗi xuất component: ${stderr || error.message}`);
+            vscode.window.showErrorMessage(`Component export failed: ${stderr || error.message}`);
             resolve();
             return;
           }
@@ -74,9 +74,9 @@ function activate(context) {
           const match = stdout.match(/ĐÃ ĐƯA COMPONENT "([^"]+)" VÀO WORKBENCH/i);
           if (match) {
             const compName = match[1].toLowerCase();
-            const action = "Mở Showroom (Browser)";
+            const action = "Open Showroom (Browser)";
             vscode.window.showInformationMessage(
-              `✓ Đã đưa component "${compName}" vào Workbench Showroom thành công!`,
+              `✓ Component "${compName}" added to Workbench Showroom!`,
               action
             ).then(selected => {
               if (selected === action) {
@@ -84,9 +84,9 @@ function activate(context) {
               }
             });
           } else if (stdout.includes('Không tìm thấy')) {
-            vscode.window.showWarningMessage('Không tìm thấy khối mã HTML component hợp lệ (c-* hoặc l-*). Vui lòng quét khối lại!');
+            vscode.window.showWarningMessage('No valid component HTML block (c-* or l-*) found. Please select the block again!');
           } else {
-            vscode.window.showInformationMessage(`Hoàn tất: ${stdout.trim().split('\n').pop()}`);
+            vscode.window.showInformationMessage(`Done: ${stdout.trim().split('\n').pop()}`);
           }
           resolve();
         });
@@ -98,13 +98,13 @@ function activate(context) {
   let importDisposable = vscode.commands.registerCommand('jline.importFromWorkbench', async function () {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
-      vscode.window.showWarningMessage('Không có file nào đang mở trong editor!');
+      vscode.window.showWarningMessage('No file is open in the editor!');
       return;
     }
 
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (!workspaceFolders || workspaceFolders.length === 0) {
-      vscode.window.showWarningMessage('Vui lòng mở workspace thư mục dự án!');
+      vscode.window.showWarningMessage('Please open the project folder as a workspace!');
       return;
     }
     const rootPath = workspaceFolders[0].uri.fsPath;
@@ -143,19 +143,19 @@ function activate(context) {
     }
 
     if (items.length === 0) {
-      vscode.window.showWarningMessage('Chưa tìm thấy component nào trong Workbench showroom hoặc file snippets!');
+      vscode.window.showWarningMessage('No components found in the Workbench showroom or snippets file!');
       return;
     }
 
     const selected = await vscode.window.showQuickPick(items, {
-      placeHolder: '🔍 Chọn component từ Workbench để chèn vào vị trí con trỏ (hoặc gõ tìm kiếm)...',
+      placeHolder: '🔍 Pick a Workbench component to insert at the cursor (or type to search)...',
       matchOnDescription: true,
       matchOnDetail: true
     });
 
     if (selected) {
       await editor.insertSnippet(new vscode.SnippetString(selected.body));
-      vscode.window.showInformationMessage(`✓ Đã chèn component "${selected.label}" vào code!`);
+      vscode.window.showInformationMessage(`✓ Inserted component "${selected.label}" into the code!`);
     }
   });
 
