@@ -1084,19 +1084,19 @@ Custom layout structures & wrappers
 */
 @media screen and (min-width: 768px) {
   .c-txt12 {
-    font-size: clamp(0.625rem, 0.4237vw + 0.4216rem, 0.75rem);
+    font-size: clamp(0.625rem, 0.4237vw + 0.4217rem, 0.75rem);
   }
   .c-txt14 {
-    font-size: clamp(0.75rem, 0.4237vw + 0.5466rem, 0.875rem);
+    font-size: clamp(0.75rem, 0.4237vw + 0.5467rem, 0.875rem);
   }
   .c-txt16, body {
-    font-size: clamp(0.875rem, 0.4237vw + 0.6716rem, 1rem);
+    font-size: clamp(0.875rem, 0.4237vw + 0.6717rem, 1rem);
   }
   .c-btn, .c-txt18 {
-    font-size: clamp(0.875rem, 0.8475vw + 0.4682rem, 1.125rem);
+    font-size: clamp(0.875rem, 0.8475vw + 0.4683rem, 1.125rem);
   }
   .c-txt20 {
-    font-size: clamp(1rem, 0.8475vw + 0.5932rem, 1.25rem);
+    font-size: clamp(1rem, 0.8475vw + 0.5933rem, 1.25rem);
   }
   a:hover {
     text-decoration: none;

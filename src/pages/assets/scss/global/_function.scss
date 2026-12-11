@@ -65,7 +65,14 @@ UTILITIES
   $slope: math.div($v2 - $v1, $max-bp - $min-bp);
 
   $slope-vw: round-num($slope * 100);
-  $intercept: rem(round-num($v1 - $slope * $min-bp));
+  // Offset rounding so the value reaches the exact design size at $max-bp.
+  $nudge: 0.002;
+
+  @if $v2 < $v1 {
+    $nudge: -0.002;
+  }
+
+  $intercept: rem(round-num($v1 - $slope * $min-bp + $nudge));
 
   // ===== CSS CLAMP FORMATTING =====
   $true-min: math.min($v1, $v2);
