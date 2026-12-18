@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const outDir = mkdtempSync(join(root, '.wb-out-'));
 process.env.WORKBENCH_OUT_DIR = relative(root, outDir);
 
-const { WORKBENCH_DIR, WORKBENCH_LAYOUT_DIR, WORKBENCH_OUT_DIR } = await import('../scripts/tools/config.js');
+const { WORKBENCH_DIR, WORKBENCH_LAYOUT_DIR, WORKBENCH_OUT_DIR, USE_SCSS } = await import('../scripts/tools/config.js');
 const { buildWorkbench, cleanWorkbench } = await import('../scripts/builders/workbench.js');
 const { getRegistry } = await import('../scripts/tools/component-service.js');
 
@@ -39,7 +39,8 @@ const hasInview = existsSync(resolve(WORKBENCH_DIR, 'scss/inview.scss')) && (
 );
 const read = (name) => readFileSync(resolve(WORKBENCH_OUT_DIR, name), 'utf8');
 
-describe('Workbench health for this project', () => {
+// "USE_SCSS": "false" → the project writes plain CSS and has no Workbench: nothing to check.
+describe.skipIf(!USE_SCSS)('Workbench health for this project', () => {
   // Build once. When the build fails, the first test reports why and the others skip.
   let buildError = null;
   beforeAll(async () => {
@@ -118,7 +119,7 @@ describe('Workbench health for this project', () => {
   });
 });
 
-describe.skipIf(stylesheets.length === 0)('every Workbench component stylesheet compiles on its own', () => {
+describe.skipIf(!USE_SCSS || stylesheets.length === 0)('every Workbench component stylesheet compiles on its own', () => {
   it.each(stylesheets.map((item) => [`${item.folder}/${item.scssFile}`, item]))('%s', async (_label, item) => {
     try {
       await sass.compileStringAsync(`@use "scss/${item.folder}/${item.module}";\n`, { loadPaths: [WORKBENCH_DIR], style: 'compressed' });

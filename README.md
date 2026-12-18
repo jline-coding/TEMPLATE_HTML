@@ -34,7 +34,9 @@ EJS、SCSSのコンパイル、および画像の最適化を行うための静�
     "USE_PHP_INCLUDE": "----(false)----(true)----",
     "RENEW_SCSS_DIR": "----path/to/scss-----",
     "RENEW_CSS_DIR": "----path/to/css-----",
-    "SITE_URL": "----https://your-domain.com-----"
+    "SITE_URL": "----https://your-domain.com-----",
+    "USE_WEBP": "----(true)----(false)----",
+    "USE_SCSS": "----(true)----(false)----"
   },
   "production": {
     "deploy_method": "----(zip)----(ftp)----(ssh)----",
@@ -68,6 +70,8 @@ EJS、SCSSのコンパイル、および画像の最適化を行うための静�
 | **`env.RENEW_SCSS_DIR`** | 任意 | `renew` モード専用。既存ソースの対象作業SCSSディレクトリパス。 |
 | **`env.RENEW_CSS_DIR`**  | 任意 | `renew` モード専用。既存ソースの出力先CSSディレクトリパス。 |
 | **`env.SITE_URL`** | 任意 | プロジェクトの基本ルートURL（例: `https://your-domain.com`）。`<meta>` タグ等のOGP生成に使用。 |
+| **`env.USE_WEBP`** | 任意 | 既定 `true`: JPG/PNG を WebP に変換。`false`: 変換せずそのままコピー（ページ内の画像パスも `.jpg`/`.png` で記述）。 |
+| **`env.USE_SCSS`** | 任意 | 既定 `true`: SCSS をコンパイル。`false`: SCSS を使わず `src/pages/assets/css/` に書いた素の CSS をそのまま出力。Workbench は SCSS 前提のため起動せず、関連テストも自動スキップ。 |
 | **`[branch].deploy_method`**| 必須 | 環境別のデプロイ方式。`"ftp"`, `"ssh"`, `"zip"` が選択可能。 |
 | **`[branch].server`**| 任意 | GitHub Secrets に保管された接続設定の名前。`"zip"` の場合は空欄可。 |
 | **`[branch].basic_auth`**| 任意 | `"ftp"`/`"ssh"` デプロイ時に指定すると、自動的にベーシック認証の設定を施します。 |
@@ -231,7 +235,9 @@ Trước khi bắt đầu dự án, bạn cần cấu hình thư mục xuất, c
     "USE_PHP_INCLUDE": "----(false)----(true)----",
     "RENEW_SCSS_DIR": "----path/to/scss-----",
     "RENEW_CSS_DIR": "----path/to/css-----",
-    "SITE_URL": "----https://your-domain.com-----"
+    "SITE_URL": "----https://your-domain.com-----",
+    "USE_WEBP": "----(true)----(false)----",
+    "USE_SCSS": "----(true)----(false)----"
   },
   "production": {
     "deploy_method": "----(zip)----(ftp)----(ssh)----",
@@ -265,6 +271,8 @@ Trước khi bắt đầu dự án, bạn cần cấu hình thư mục xuất, c
 | **`env.RENEW_SCSS_DIR`** | Tùy chọn | Dùng cho mode `renew`: Trỏ đường dẫn phân cấp tới thư mục chứa file SCSS nguồn xịn. |
 | **`env.RENEW_CSS_DIR`** | Tùy chọn | Dùng cho mode `renew`: Trỏ đường dẫn xuất đích CSS để đè file gốc của khách hàng. |
 | **`env.SITE_URL`** | Tùy chọn | Link domain gốc của website (VD: `https://your-domain.com`), để hệ thống sinh thẻ `<meta>` OGP/Canonical. |
+| **`env.USE_WEBP`** | Tùy chọn | Mặc định `true`: chuyển JPG/PNG sang WebP. `false`: giữ nguyên ảnh gốc (đường dẫn ảnh trong trang cũng viết `.jpg`/`.png`). |
+| **`env.USE_SCSS`** | Tùy chọn | Mặc định `true`: biên dịch SCSS. `false`: không dùng SCSS, viết CSS thuần trong `src/pages/assets/css/` và được xuất nguyên vẹn. Workbench cần SCSS nên không chạy, các test liên quan tự bỏ qua. |
 | **`[nhánh].deploy_method`**| Bắt buộc | Phương thức đẩy code cho từng nhánh: `"ftp"`, `"ssh"`, hoặc `"zip"`. |
 | **`[nhánh].server`** | Tùy chọn | Khóa truy xuất lưu trữ trong phân luồng GitHub Secrets. Bỏ trống nếu áp dụng dạng nén mộc `"zip"`. |
 | **`[nhánh].basic_auth`**| Tùy chọn | Gắn xác thực cơ bản cho site trên Server lúc Test. Có thể thiết lập hoặc không (nếu không cần thiết, hãy xóa khối `basic_auth` này khỏi `deploy-config.json`). |

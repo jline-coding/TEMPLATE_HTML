@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, copyFileSync, existsSync } from 'fs';
 import sharp from 'sharp';
 
 import {
-  isRenew, PAGES_DIR, DIST, JS_DIR, VENDOR_DIR, IMAGES_DIR, VIDEOS_DIR,
+  isRenew, USE_WEBP, USE_SCSS, PAGES_DIR, DIST, JS_DIR, VENDOR_DIR, IMAGES_DIR, VIDEOS_DIR,
   JS_OUT_DIRS, VENDOR_OUT_DIRS, IMAGES_OUT_DIRS, VIDEOS_OUT_DIRS, ASSETS_OUT_PREFIXES, PAGE_OUT_PREFIXES
 } from '../tools/config.js';
 import { norm, ensureDir, isNewer, walkSync, removeStaleFiles } from '../tools/utils.js';
@@ -45,7 +45,7 @@ export async function buildGeneralCopy(changedFile) {
     if (!shouldCopy(changedFile)) return;
 
     const ext = extname(changedFile).toLowerCase();
-    const isImageToConvert = isRenew && convertExts.includes(ext);
+    const isImageToConvert = isRenew && USE_WEBP && convertExts.includes(ext);
 
     let baseRel = relative(PAGES_DIR, changedFile);
     let afterAssets = baseRel;
@@ -102,9 +102,17 @@ export async function buildGeneralCopy(changedFile) {
 
   const allFiles = walkSync(PAGES_DIR, shouldCopy);
 
+  // Plain-CSS mode: a CSS file compiled earlier from SCSS can be newer than the hand-written
+  // one, so CSS is compared by content instead of by date.
+  function needsCopy(src, dest) {
+    if (isNewer(src, dest)) return true;
+    if (USE_SCSS || extname(src).toLowerCase() !== '.css' || !existsSync(dest)) return false;
+    return !readFileSync(src).equals(readFileSync(dest));
+  }
+
   for (const file of allFiles) {
     const ext = extname(file).toLowerCase();
-    const isImageToConvert = isRenew && convertExts.includes(ext);
+    const isImageToConvert = isRenew && USE_WEBP && convertExts.includes(ext);
 
     let baseRel = relative(PAGES_DIR, file);
     let afterAssets = baseRel;
@@ -132,7 +140,7 @@ export async function buildGeneralCopy(changedFile) {
             }
           }
         } else {
-          if (isNewer(file, dest)) {
+          if (needsCopy(file, dest)) {
             ensureDir(dirname(dest));
             writeFileSync(dest, readFileSync(file));
             console.log(`[copy] ${norm(rel)}`);
@@ -156,7 +164,7 @@ export async function buildGeneralCopy(changedFile) {
             }
           }
         } else {
-          if (isNewer(file, dest)) {
+          if (needsCopy(file, dest)) {
             ensureDir(dirname(dest));
             writeFileSync(dest, readFileSync(file));
             console.log(`[copy] ${norm(relative(DIST, dest))}`);
@@ -234,8 +242,10 @@ export function buildVendor(changedFile) {
 export async function buildImages(changedFile) {
   for (const destDir of IMAGES_OUT_DIRS) ensureDir(destDir);
 
-  const copyExts = ['.gif', '.svg', '.ico', '.webp'];
-  const convertExts = ['.jpg', '.jpeg', '.png'];
+  // "USE_WEBP": "false" → JPG/PNG are copied as they are, like GIF/SVG.
+  const rasterExts = ['.jpg', '.jpeg', '.png'];
+  const copyExts = ['.gif', '.svg', '.ico', '.webp', ...(USE_WEBP ? [] : rasterExts)];
+  const convertExts = USE_WEBP ? rasterExts : [];
 
   if (changedFile) {
     const ext = extname(changedFile).toLowerCase();
@@ -310,9 +320,9 @@ export async function buildImages(changedFile) {
   }
 
   for (const destDir of IMAGES_OUT_DIRS) {
-    removeStaleFiles(IMAGES_DIR, destDir, {
-      transformExt: { from: ['.jpg', '.jpeg', '.png'], to: '.webp' },
-    });
+    removeStaleFiles(IMAGES_DIR, destDir, USE_WEBP
+      ? { transformExt: { from: rasterExts, to: '.webp' } }
+      : {});
   }
 }
 

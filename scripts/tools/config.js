@@ -75,6 +75,20 @@ export let RENEW_SCSS_DIR = '';
 export let RENEW_CSS_DIR = '';
 export let DIP = false;
 export let DIP_PO = '';
+// USE_WEBP=false → JPG/PNG are copied as they are instead of being converted to WebP.
+export let USE_WEBP = true;
+// USE_SCSS=false → no SCSS compile: write plain CSS in assets/css/ (copied as is).
+// The Workbench needs SCSS, so it is not built in that mode.
+export let USE_SCSS = true;
+
+/** true/false or "true"/"false"; anything else keeps the current value. */
+function readFlag(value, fallback) {
+  if (value === true || value === false) return value;
+  const text = String(value ?? '').trim().toLowerCase();
+  if (text === 'true') return true;
+  if (text === 'false') return false;
+  return fallback;
+}
 
 export const isWatch = process.argv.includes('--watch');
 export const skipFormat = process.argv.includes('--no-format');
@@ -92,6 +106,8 @@ if (configData && configData.env) {
   if (configData.env.SITE_URL) SITE_URL = configData.env.SITE_URL;
   if (configData.env.DIP === true || configData.env.DIP === 'true') DIP = true;
   if (configData.env.DIP_PO) DIP_PO = configData.env.DIP_PO;
+  USE_WEBP = readFlag(configData.env.USE_WEBP, USE_WEBP);
+  USE_SCSS = readFlag(configData.env.USE_SCSS, USE_SCSS);
 }
 
 try {
@@ -112,6 +128,8 @@ try {
         if (key === 'USE_PHP_INCLUDE') USE_PHP_INCLUDE = value.toLowerCase() === 'true';
         if (key === 'DIP') DIP = value.toLowerCase() === 'true';
         if (key === 'DIP_PO') DIP_PO = value;
+        if (key === 'USE_WEBP') USE_WEBP = readFlag(value, USE_WEBP);
+        if (key === 'USE_SCSS') USE_SCSS = readFlag(value, USE_SCSS);
       }
     });
   }

@@ -10,7 +10,9 @@
     "RENEW_CSS_DIR": "pages/assets/css",
     "SITE_URL": "https://your-domain123.com",
     "DIP": "false",
-    "DIP_PO": ""
+    "DIP_PO": "",
+    "USE_WEBP": "true",
+    "USE_SCSS": "true"
   },
   "production": {
     "deploy_method": "zip",

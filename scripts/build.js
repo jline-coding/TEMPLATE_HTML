@@ -13,7 +13,7 @@ import {
   JS_DIR, IMAGES_DIR, VIDEOS_DIR, VENDOR_DIR, SCSS_DIR, RENEW_SCSS_DIRS,
   LAYOUTS_DIR,
   JS_OUT_DIRS, VENDOR_OUT_DIRS, VIDEOS_OUT_DIRS, IMAGES_OUT_DIRS, PAGE_OUT_PREFIXES,
-  WORKBENCH_DIR
+  WORKBENCH_DIR, USE_WEBP, USE_SCSS
 } from './tools/config.js';
 
 import { norm, ensureDir, walkSync, removeEmptyDirs, safeRmDirSync } from './tools/utils.js';
@@ -24,10 +24,32 @@ import {
   buildGeneralCopy, buildJs, buildVendor, buildImages, buildVideos,
   isHandledBySpecificBuilder
 } from './builders/assets.js';
-import { buildWorkbench, cleanWorkbench, buildWorkbenchScss } from './builders/workbench.js';
+import {
+  buildWorkbench as buildWorkbenchFull, cleanWorkbench, buildWorkbenchScss as buildWorkbenchScssOnly
+} from './builders/workbench.js';
 import { syncSnippets } from './sync-snippets.js';
 import { updateClientScssIndex } from './tools/components/installer.js';
 import { execSync } from 'child_process';
+
+// "USE_SCSS": "false" → the Workbench (built from SCSS) is skipped; it is a dev-only tool.
+let workbenchSkipNoticeShown = false;
+function workbenchSkipped() {
+  if (USE_SCSS) return false;
+  cleanWorkbench();
+  if (!workbenchSkipNoticeShown) {
+    console.log('[workbench] skipped: "USE_SCSS" is "false" and the Workbench needs SCSS');
+    workbenchSkipNoticeShown = true;
+  }
+  return true;
+}
+async function buildWorkbench(options) {
+  if (workbenchSkipped()) return;
+  return buildWorkbenchFull(options);
+}
+async function buildWorkbenchScss() {
+  if (workbenchSkipped()) return;
+  return buildWorkbenchScssOnly();
+}
 
 try {
   const driver = execSync('git config --get merge.ours.driver', { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
@@ -45,6 +67,8 @@ async function fullBuild() {
   console.log(`║ [${modeLabel}] Building template_jline_html   ║`);
   console.log('╚══════════════════════════════════════╝');
   console.log(`[config] Mode: ${MODE} | Output: ${OUTPUT_EXT} | PHP Include: ${USE_PHP_INCLUDE}${PROXY_URL ? ` | Proxy: ${PROXY_URL}` : ''}`);
+  if (!USE_WEBP) console.log('[config] USE_WEBP: false → JPG/PNG are copied without WebP conversion');
+  if (!USE_SCSS) console.log('[config] USE_SCSS: false → plain CSS from assets/css/ is used, SCSS is not compiled');
   console.log('');
 
   const start = Date.now();
@@ -516,7 +540,7 @@ async function startWatch() {
   console.log('╔══════════════════════════════════════╗');
   console.log(`║   Watching for changes on :${chosenPort}...   ║`);
   console.log('╚══════════════════════════════════════╝');
-  console.log(`[workbench] ⚡ Showcase: http://localhost:${chosenPort}/__workbench/\n`);
+  if (USE_SCSS) console.log(`[workbench] ⚡ Showcase: http://localhost:${chosenPort}/__workbench/\n`);
 }
 
 // ─────────────────────────────────────────────

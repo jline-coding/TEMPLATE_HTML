@@ -6,6 +6,7 @@ import autoprefixer from 'autoprefixer';
 import sortMediaQueries from 'postcss-sort-media-queries';
 
 import {
+  USE_SCSS,
   isWatch, isRenew, RENEW_SCSS_DIRS, SCSS_DIR, DIST, getScssDirsInfo
 } from '../tools/config.js';
 import { norm, ensureDir, walkSync } from '../tools/utils.js';
@@ -16,6 +17,8 @@ const postcssPlugins = [
 ];
 
 export async function buildScss(changedFile) {
+  // "USE_SCSS": "false" → plain CSS in assets/css/ is copied by the general copy step.
+  if (!USE_SCSS) return;
   let entryFiles = [];
 
   if (changedFile) {
