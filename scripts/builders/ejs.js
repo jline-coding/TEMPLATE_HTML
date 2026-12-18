@@ -137,13 +137,22 @@ async function renderEjsFile(filePath, dipSnippets) {
     const depth = relPath.split('/').length - 1;
     let assetsDir = depth === 0 ? './' : '../'.repeat(depth);
 
-    const layoutName = frontData.layout || '_default';
-    const layoutPath = resolve(LAYOUTS_DIR, `${layoutName}.ejs`);
+    // `layout: false` in the front matter builds the page as written (it brings its own <html>).
+    const noLayout = frontData.layout === false || frontData.layout === 'none';
+    const layoutName = noLayout ? '' : (frontData.layout || '_default');
+    const layoutPath = resolve(LAYOUTS_DIR, `${layoutName || '_default'}.ejs`);
     let layoutContent = '';
-    if (existsSync(layoutPath)) {
+    if (!noLayout && existsSync(layoutPath)) {
       layoutContent = readFileSync(layoutPath, 'utf8');
     } else {
-      layoutContent = '<%- contents %>'; // fallback
+      if (!noLayout) {
+        // Without its layout the page would have no <head>, CSS or header: never ship that.
+        const message = `Layout not found: ${norm(relative(ROOT, layoutPath))} (used by ${relPath}). ` +
+          'Restore the layout, fix "layout:" in the page front matter, or set "layout: false" to build the page without one.';
+        if (!isWatch) throw new Error(message);
+        console.warn(`[ejs] ⚠️ ${message}`);
+      }
+      layoutContent = '<%- contents %>';
     }
 
     function includeComponent(compName) {

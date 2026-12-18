@@ -17,7 +17,9 @@ import {
   findMatchingEjs,
   findMatchingScss,
   findMatchingJs,
-  resolveComponentFiles
+  resolveComponentFiles,
+  getClientAssetsJsDir,
+  projectRelative
 } from './paths.js';
 import { resolveSafePath, isValidComponentName } from '../safety.js';
 import { isTemplateStub, sliceScssForClasses, mergeVariantScss, mergeComponentScss, findRuleBlockRange, isModifierInBlock } from './variants.js';
@@ -118,7 +120,7 @@ export function appendJsToTargetFile(targetFileName, compName, jsCode, paths = g
     return { success: false, message: 'Thiếu tên file đích hoặc mã JS' };
   }
 
-  const assetsJsDir = resolve(paths.root, 'src/pages/assets/js');
+  const assetsJsDir = getClientAssetsJsDir(paths);
   if (!existsSync(assetsJsDir)) {
     mkdirSync(assetsJsDir, { recursive: true });
   }
@@ -159,7 +161,7 @@ export function appendJsToTargetFile(targetFileName, compName, jsCode, paths = g
 
   return {
     success: true,
-    file: `src/pages/assets/js/${cleanName}`,
+    file: projectRelative(paths, resolve(assetsJsDir, cleanName)),
     message: `Đã tích hợp JS vào file "assets/js/${cleanName}"`
   };
 }
@@ -235,12 +237,12 @@ export function installComponent(targetName, options = {}, paths = getDefaultPat
     if (scssFile) {
       let srcScss = resolveSafePath(targetWbScssDir, scssFile, 'srcScss');
       let destDir = targetClientScssDir;
-      let relBase = category === 'layout' ? 'src/pages/assets/scss/layout' : 'src/pages/assets/scss/component';
+      let relBase = projectRelative(paths, destDir);
 
       if (!existsSync(srcScss)) {
         srcScss = resolveSafePath(paths.wbScssDir, scssFile, 'srcScss fallback');
         destDir = paths.clientScssDir;
-        relBase = 'src/pages/assets/scss/component';
+        relBase = projectRelative(paths, destDir);
       }
 
       if (!existsSync(destDir)) {
@@ -291,7 +293,7 @@ export function installComponent(targetName, options = {}, paths = getDefaultPat
 
         const targetFile = options.targetJsFile || meta.js || (jsFile === 'common.js' || jsFile === 'top.js' ? jsFile : null);
         if (targetFile && targetFile !== '__skip__' && targetFile !== 'none') {
-          const targetPath = resolveSafePath(resolve(paths.root, 'src/pages/assets/js'), targetFile.endsWith('.js') ? targetFile : targetFile + '.js', 'target JS');
+          const targetPath = resolveSafePath(getClientAssetsJsDir(paths), targetFile.endsWith('.js') ? targetFile : targetFile + '.js', 'target JS');
           if (existsSync(targetPath)) {
             const oldJs = readFileSync(targetPath, 'utf8');
             if (!options.force && getComponentJsRange(oldJs, isCustomAlias ? alias : componentKey) && jsBody(oldJs, isCustomAlias ? alias : componentKey) !== jsBody(srcJsContent, isCustomAlias ? alias : componentKey)) customConflict('JS module has custom changes. Use force to replace it.');
@@ -323,7 +325,7 @@ export function installComponent(targetName, options = {}, paths = getDefaultPat
 
           const mergedJs = /\[Component(?:\s*Module)?:/i.test(existing) ? mergeComponentJs(existing, srcJsContent, isCustomAlias ? alias : norm) : srcJsContent.trim() + '\n';
           writeFileSync(destJs, mergedJs, 'utf8');
-          installedFiles.push(`src/pages/assets/js/component/${destJsName}`);
+          installedFiles.push(projectRelative(paths, destJs));
         }
       }
     }
@@ -346,7 +348,7 @@ export function installComponent(targetName, options = {}, paths = getDefaultPat
           tx.recordCreated(destEjs);
         }
         writeFileSync(destEjs, cleanEjs, 'utf8');
-        installedFiles.push(`src/components/${destEjsName}`);
+        installedFiles.push(projectRelative(paths, destEjs));
       }
     }
 
@@ -432,7 +434,7 @@ export function installVariant(compName, variantData = {}, paths = getDefaultPat
     const hasRequestedJs = source.jsPath && variantData.targetJsFile && !['__skip__', 'none'].includes(variantData.targetJsFile);
     if (!hasScss && !hasRequestedJs) throw new Error('Variant has no matching SCSS or requested JS');
     const snapshotFiles = hasScss ? [destScssPath, resolve(targetClientScssDir, '_index.scss')] : [];
-    if (hasRequestedJs) snapshotFiles.push(resolveSafePath(resolve(paths.root, 'src/pages/assets/js'), variantData.targetJsFile.endsWith('.js') ? variantData.targetJsFile : variantData.targetJsFile + '.js', 'variant target JS'));
+    if (hasRequestedJs) snapshotFiles.push(resolveSafePath(getClientAssetsJsDir(paths), variantData.targetJsFile.endsWith('.js') ? variantData.targetJsFile : variantData.targetJsFile + '.js', 'variant target JS'));
     if (snapshotFiles.some(file => existsSync(file))) createSnapshotBackup(norm, 'before_site_variant_install', paths, snapshotFiles);
     if (hasScss) {
       mkdirSync(targetClientScssDir, { recursive: true });
@@ -469,7 +471,7 @@ export function installVariant(compName, variantData = {}, paths = getDefaultPat
       const srcJsPath = resolveSafePath(paths.wbJsDir, wbJsFile, 'wbJsFile');
       if (existsSync(srcJsPath)) {
         const srcJsContent = sliceJsForComponent(readFileSync(srcJsPath, 'utf8'), source.name);
-        const targetPath = resolveSafePath(resolve(paths.root, 'src/pages/assets/js'), variantData.targetJsFile.endsWith('.js') ? variantData.targetJsFile : variantData.targetJsFile + '.js', 'variant target JS');
+        const targetPath = resolveSafePath(getClientAssetsJsDir(paths), variantData.targetJsFile.endsWith('.js') ? variantData.targetJsFile : variantData.targetJsFile + '.js', 'variant target JS');
         if (!variantData.force && existsSync(targetPath)) {
           const oldJs = readFileSync(targetPath, 'utf8');
           if (getComponentJsRange(oldJs, source.name) && jsBody(oldJs, source.name) !== jsBody(srcJsContent, source.name)) customConflict('JS module has custom changes. Use force to replace it.');

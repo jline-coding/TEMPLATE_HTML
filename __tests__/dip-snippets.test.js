@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const flags = vi.hoisted(() => ({ dip: true, po: 'op611432', watch: false, php: false }));
@@ -14,6 +14,7 @@ vi.mock('../scripts/tools/config.js', async importOriginal => {
     ROOT: sandbox,
     DIST: resolve(sandbox, 'public'),
     PAGES_DIR: resolve(sandbox, 'src/pages'),
+    LAYOUTS_DIR: resolve(sandbox, 'src/layouts'),
     INCLUDE_DIRS: { components: resolve(sandbox, 'src/components') },
     refreshIncludeDirs: () => {},
     SITE_URL: 'https://unchanged.example.test',
@@ -29,10 +30,36 @@ vi.mock('../scripts/tools/config.js', async importOriginal => {
 import { buildEjs } from '../scripts/builders/ejs.js';
 import { loadDipSnippets, injectDipSnippets } from '../scripts/tools/dip-snippets.js';
 import { DIST, INCLUDE_DIRS, PAGES_DIR, ROOT, LAYOUTS_DIR } from '../scripts/tools/config.js';
-import { safeRmDirSync } from '../scripts/tools/safety.js';
+import { PROJECT_ROOT, safeRmDirSync } from '../scripts/tools/safety.js';
 
 const configPath = resolve(ROOT, 'dip-config.js');
-const projectRoot = resolve(LAYOUTS_DIR, '../..');
+// Self-contained fixtures: the test never reads the project's own layout or
+// header/footer, so editing, renaming or deleting them cannot break it.
+const FIXTURE_LAYOUT = `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<% let base = siteUrl || ''; if (base && !base.endsWith('/')) base += '/'; -%>
+<title><%= file.data.title %></title>
+<link rel="canonical" href="<%= base %>">
+<link rel="stylesheet" href="<%= assetsDir %>assets/css/common.css">
+</head>
+<body>
+<% for (const part of ['header', 'footer']) { -%>
+<% if (part === 'footer') { -%>
+<%- contents %>
+<% } -%>
+<% if (ext === '.php' && phpInclude) { -%>
+<?php include __DIR__ . '/<%= assetsDir.startsWith("./") ? assetsDir.slice(2) : assetsDir %><%= componentsDirName %>/<%= part %>.php'; ?>
+<% } else { -%>
+<%- include(\`\${componentsDir}/_\${part}\`, { assetsDir }); -%>
+<% } -%>
+<% } -%>
+</body>
+</html>`;
+const FIXTURE_PARTS = {
+  header: '<header class="c-header">Header</header>',
+  footer: '<footer class="c-footer">Footer</footer>'
+};
 const snippets = {
   pc: {
     bodyStart: String.raw`<!-- PC: keep EXACT spacing -->
@@ -66,8 +93,10 @@ beforeEach(() => {
   if (existsSync(configPath)) unlinkSync(configPath);
   mkdirSync(resolve(PAGES_DIR, 'about'), { recursive: true });
   mkdirSync(INCLUDE_DIRS.components, { recursive: true });
-  for (const name of ['header', 'footer']) {
-    copyFileSync(resolve(projectRoot, `src/components/_${name}.ejs`), resolve(INCLUDE_DIRS.components, `_${name}.ejs`));
+  mkdirSync(LAYOUTS_DIR, { recursive: true });
+  writeFileSync(resolve(LAYOUTS_DIR, '_default.ejs'), FIXTURE_LAYOUT);
+  for (const [name, html] of Object.entries(FIXTURE_PARTS)) {
+    writeFileSync(resolve(INCLUDE_DIRS.components, `_${name}.ejs`), html);
   }
   const page = '---\ntitle: Unchanged title\ndescription: Unchanged description\n---\n<main><%- includeComponent("sample") %></main>';
   writeFileSync(resolve(INCLUDE_DIRS.components, '_sample.ejs'), '<p>Original component</p>');
@@ -76,7 +105,7 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  if (existsSync(ROOT)) safeRmDirSync(ROOT, projectRoot);
+  if (existsSync(ROOT)) safeRmDirSync(ROOT, PROJECT_ROOT);
 });
 
 describe('DIP raw snippets', () => {

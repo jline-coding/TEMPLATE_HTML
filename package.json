@@ -13,6 +13,7 @@
     "test": "vitest run --no-file-parallelism",
     "test:template": "vitest run --no-file-parallelism --exclude \"__tests__/project-*.test.js\"",
     "test:project": "vitest run --no-file-parallelism __tests__/environment.test __tests__/project-",
+    "verify:output": "node scripts/verify-output.js",
     "restore:src": "node scripts/tools/restore-src.js",
     "prepare": "husky && git config --local merge.ours.driver true"
   },

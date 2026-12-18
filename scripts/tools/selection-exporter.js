@@ -11,7 +11,7 @@
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, rmSync } from 'fs';
-import { resolve, dirname, basename, extname } from 'path';
+import { resolve, dirname, basename, extname, relative } from 'path';
 import { execSync } from 'child_process';
 import {
   ROOT,
@@ -320,7 +320,9 @@ export function findComponentScssInSite(compName, classesInput = []) {
  */
 export function findComponentJsInSite(compName, classesInput = []) {
   const norm = normalizeName(compName);
-  const assetsJsDir = resolve(ROOT, 'src/pages/assets/js');
+  // The site's shared JS folder: parent of the component JS folder (src/pages/assets/js by default).
+  const assetsJsDir = dirname(CLIENT_JS_DIR);
+  const sourceLabel = (f) => relative(ROOT, resolve(assetsJsDir, f)).split('\\').join('/');
 
   const classList = Array.isArray(classesInput)
     ? classesInput
@@ -368,7 +370,7 @@ export function findComponentJsInSite(compName, classesInput = []) {
             return {
               fileName: f,
               filePath: fullPath,
-              sourceFile: `src/pages/assets/js/${f}`,
+              sourceFile: sourceLabel(f),
               content: sliced,
               isShared: f === 'common.js' || f === 'top.js'
             };
@@ -472,7 +474,7 @@ export function findComponentJsInSite(compName, classesInput = []) {
 
               return {
                 fileName: f,
-                sourceFile: `src/pages/assets/js/${f}`,
+                sourceFile: sourceLabel(f),
                 content: cleanExtracted,
                 isShared: f === 'common.js' || f === 'top.js'
               };

@@ -42,3 +42,7 @@ scratch/
 !.vscode/*.code-snippets
 !.vscode/extension/
 .vscode/.temp*
+
+# Throw-away folders created by the tests (left behind only if a test run is killed)
+test-sandbox-*/
+.wb-out-*/

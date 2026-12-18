@@ -24,7 +24,8 @@ import {
 import { exportSelectionToWorkbench } from './selection-exporter.js';
 import { buildWorkbench } from '../builders/workbench.js';
 import { syncSnippets } from '../sync-snippets.js';
-import { relative, resolve, normalize, isAbsolute } from 'path';
+import { relative, resolve, normalize, isAbsolute, dirname } from 'path';
+import { CLIENT_JS_DIR } from './config.js';
 import {
   isValidDevToken,
   getDevSessionToken,
@@ -272,7 +273,7 @@ export function createApiMiddleware() {
       }
       bodyData.targetJsFile = targetFile;
 
-      const assetsJsDir = resolve(PROJECT_ROOT, 'src/pages/assets/js');
+      const assetsJsDir = dirname(CLIENT_JS_DIR); // the site's shared JS folder
       let isSafe = false;
       try {
         resolveSafePath(assetsJsDir, bodyData.targetJsFile, 'targetJsFile');

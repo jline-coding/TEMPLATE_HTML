@@ -115,7 +115,10 @@ async function compileWorkbenchScss() {
     dynamicScss += `@use "scss/global" as *;\n`;
     dynamicScss += `@use "scss/foundation";\n`;
     dynamicScss += `@use "scss/utilities";\n`;
-    dynamicScss += `@use "scss/layout/container";\n`;
+    // The base container is optional: a project may remove or rename it.
+    if (existsSync(resolve(WORKBENCH_LAYOUT_DIR, '_container.scss')) || existsSync(resolve(WORKBENCH_LAYOUT_DIR, 'container.scss'))) {
+      dynamicScss += `@use "scss/layout/container";\n`;
+    }
 
     const registry = getRegistry();
     const scssImports = [];

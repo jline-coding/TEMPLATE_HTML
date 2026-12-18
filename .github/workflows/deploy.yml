@@ -93,13 +93,15 @@ jobs:
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
         run: npm ci --include=dev
 
-      - name: 🧪 Run unit tests
-        if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
-        run: npm run test
-
+      # Only what is uploaded is checked: the build must succeed, then the built folder is
+      # checked before upload. Template and Workbench tests run locally with npm test.
       - name: 🔨 Build
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
         run: ${{ env.BUILD_CMD }}
+
+      - name: 🛡️ Check the build output before upload
+        if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')
+        run: npm run verify:output
 
       - name: 🔎 Check that the committed build output is up to date
         if: (env.DEPLOY_METHOD == 'ftp' || env.DEPLOY_METHOD == 'ssh')

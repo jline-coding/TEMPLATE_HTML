@@ -6,7 +6,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { resolve } from 'path';
+import { dirname, relative, resolve } from 'path';
 import {
   ROOT,
   WORKBENCH_DIR,
@@ -103,7 +103,7 @@ export function resolveComponentFiles(name, paths = getDefaultPaths(), environme
   let scssPath = scssFile ? resolveSafePath(scssDir, scssFile, 'component SCSS') : null;
   if (scssPath && !existsSync(scssPath) && fallbackDir !== scssDir) scssPath = resolveSafePath(fallbackDir, scssFile, 'component SCSS fallback');
   if (scssPath && !existsSync(scssPath)) scssPath = null;
-  const jsDirs = client ? [paths.clientJsDir, resolve(paths.root, 'src/pages/assets/js')] : [paths.wbJsDir];
+  const jsDirs = client ? [paths.clientJsDir, getClientAssetsJsDir(paths)] : [paths.wbJsDir];
   let jsPath = null;
   for (const dir of jsDirs) {
     const file = (meta.js && existsSync(resolveSafePath(dir, meta.js, 'component JS'))) ? meta.js : findMatchingJs(canonicalName, dir);
@@ -182,10 +182,23 @@ export function findMatchingJs(normName, searchDir) {
 }
 
 /**
- * Get all available JavaScript files in src/pages/assets/js/
+ * The site's shared JS folder (src/pages/assets/js by default): the parent of the
+ * component JS folder, so it follows the configured paths instead of a fixed string.
+ */
+export function getClientAssetsJsDir(paths = getDefaultPaths()) {
+  return paths.clientAssetsJsDir || dirname(paths.clientJsDir);
+}
+
+/** A path relative to the project root, with forward slashes, for messages and file lists. */
+export function projectRelative(paths, absPath) {
+  return relative(paths.root, absPath).split('\\').join('/');
+}
+
+/**
+ * Get all available JavaScript files in the site's shared JS folder
  */
 export function getAvailableJsFiles(paths = getDefaultPaths()) {
-  const assetsJsDir = resolve(paths.root, 'src/pages/assets/js');
+  const assetsJsDir = getClientAssetsJsDir(paths);
   if (!existsSync(assetsJsDir)) return [];
   const entries = readdirSync(assetsJsDir, { withFileTypes: true });
   const priority = { 'common.js': 1, 'top.js': 2, 'company.js': 3, 'contact.js': 4 };

@@ -73,6 +73,8 @@ EJS、SCSSのコンパイル、および画像の最適化を行うための静�
 | **`[branch].basic_auth`**| 任意 | `"ftp"`/`"ssh"` デプロイ時に指定すると、自動的にベーシック認証の設定を施します。 |
 | **`[branch].htaccess`**| 任意 | `.htaccess` の適用方式（省略時は `"merge"`）。`"merge"`（`src/pages/.htaccess` 等からビルドされた `public/.htaccess` と `basic_auth` を自動マージ）、`"basic_auth_only"`（`public/.htaccess` を無視し Basic 認証のみ出力）、`"preserve"`（サーバー既存の `.htaccess` を保持し、`basic_auth` 指定時のみ `# BEGIN AUTO BASIC AUTH` ブロックを更新）、またはリポジトリ内の相対ファイルパス（例: `".htaccess.test"`）を指定可能。ルート直下の `htaccess` で共通デフォルトを設定し、環境ごとに上書きすることもできます。 |
 
+**テストとデプロイ:** テスト（`npm test`）はローカルで実行します。GitHub のデプロイ（`staging` / `master`）とリリースが確認するのは、サーバーに送るものだけです: ビルドが成功すること、そしてビルド後の `public/` のチェック（`npm run verify:output`: ページがない、`.env` や `__workbench` が含まれる、ページが読み込む CSS/JS が存在しない場合に停止）。Workbench はサーバーに送られないため、デプロイでは確認しません。ページの `layout` が見つからない場合、本番ビルドはエラーで停止します（レイアウトなしでビルドするページは front matter に `layout: false`）。
+
 ## 3. ワークフロー（各ケースの実行手順）
 
 ### ケース 1: 静的HTMLサイトの構築 (`new html`)
@@ -267,6 +269,8 @@ Trước khi bắt đầu dự án, bạn cần cấu hình thư mục xuất, c
 | **`[nhánh].server`** | Tùy chọn | Khóa truy xuất lưu trữ trong phân luồng GitHub Secrets. Bỏ trống nếu áp dụng dạng nén mộc `"zip"`. |
 | **`[nhánh].basic_auth`**| Tùy chọn | Gắn xác thực cơ bản cho site trên Server lúc Test. Có thể thiết lập hoặc không (nếu không cần thiết, hãy xóa khối `basic_auth` này khỏi `deploy-config.json`). |
 | **`[nhánh].htaccess`**| Tùy chọn | Chế độ xử lý `.htaccess` khi deploy `ssh`/`ftp` (mặc định: `"merge"`). Dev đặt file `.htaccess` trong `src/pages/.htaccess` (mode `new`) hoặc `src/.htaccess` (mode `renew`) để tự build sang `public/.htaccess`: `"merge"` (tự ghép `basic_auth` với `public/.htaccess`), `"basic_auth_only"` (chỉ dùng `basic_auth`, bỏ qua `public/.htaccess` — hữu ích cho staging khi có rule redirect domain thật), `"preserve"` (giữ nguyên `.htaccess` sẵn có trên server, chỉ cập nhật khối `# BEGIN AUTO BASIC AUTH` nếu bật `basic_auth`), hoặc truyền đường dẫn file tương đối trong repo (VD: `".htaccess.test"`). Có thể khai báo mặc định ở root và override theo từng nhánh. |
+
+**Kiểm thử và deploy:** Test (`npm test`) chạy trên máy dev. Deploy trên GitHub (`staging` / `master`) và release chỉ kiểm tra những gì được đẩy lên server: build phải thành công, rồi kiểm tra `public/` sau khi build (`npm run verify:output`: dừng khi không có trang nào, có `.env` hoặc `__workbench`, hoặc trang gọi tới CSS/JS không tồn tại). Workbench không được đẩy lên server nên deploy không kiểm tra nó. Nếu không tìm thấy `layout` của trang, build production sẽ dừng với lỗi (trang không cần layout thì khai báo `layout: false` trong front matter).
 
 ## 3. Hướng Dẫn Thực Hành Các Trường Hợp
 

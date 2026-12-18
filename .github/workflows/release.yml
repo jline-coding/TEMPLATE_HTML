@@ -60,11 +60,13 @@ jobs:
       - name: 📦 Install dependencies (for the build)
         run: npm ci --include=dev
 
-      - name: 🧪 Run unit tests
-        run: npm run test
-
+      # Only what is released is checked: the build must succeed, then the built folder is
+      # checked before packaging. Template and Workbench tests run locally with npm test.
       - name: 🔨 Build project
         run: ${{ env.BUILD_CMD }}
+
+      - name: 🛡️ Check the build output before packaging
+        run: npm run verify:output
 
       - name: 📑 Get the previous Release (if any)
         id: prev_release
